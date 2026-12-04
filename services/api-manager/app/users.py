@@ -22,8 +22,8 @@ users_bp = Blueprint("users", __name__)
 @admin_required
 async def get_users():
     """List all users with pagination (Admin only)."""
-    page = (await request.args).get("page", 1, type=int)
-    per_page = (await request.args).get("per_page", 20, type=int)
+    page = request.args.get("page", 1, type=int)
+    per_page = request.args.get("per_page", 20, type=int)
 
     # Limit per_page to reasonable bounds
     per_page = min(max(per_page, 1), 100)
@@ -160,6 +160,8 @@ async def update_existing_user(user_id: int):
         if len(password) < 8:
             return jsonify({"error": "Password must be at least 8 characters"}), 400
         update_data["password_hash"] = hash_password(password)
+        # Admin-issued reset: the admin knows this password, so force a change.
+        update_data["must_change_password"] = True
 
     if not update_data:
         return jsonify({"error": "No valid fields to update"}), 400

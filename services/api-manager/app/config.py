@@ -8,7 +8,7 @@ class Config:
     """Base configuration."""
 
     # Flask/Quart core configuration
-    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
+    SECRET_KEY = os.getenv("SECRET_KEY", "")
     DEBUG = os.getenv("QUART_DEBUG", "false").lower() == "true"
     TESTING = False
     PROPAGATE_EXCEPTIONS = None
@@ -19,9 +19,7 @@ class Config:
     PROVIDE_AUTOMATIC_OPTIONS = True
 
     # Flask-Security-Too Configuration (mandatory per CLAUDE.md)
-    SECURITY_PASSWORD_SALT = os.getenv(
-        "SECURITY_PASSWORD_SALT", "dev-salt-change-in-production"
-    )
+    SECURITY_PASSWORD_SALT = os.getenv("SECURITY_PASSWORD_SALT", "")
     SECURITY_PASSWORD_HASH = "bcrypt"
     SECURITY_REGISTERABLE = True
     SECURITY_SEND_REGISTER_EMAIL = False
@@ -52,13 +50,28 @@ class Config:
         days=int(os.getenv("JWT_REFRESH_TOKEN_DAYS", "7"))
     )
 
+    # OIDC token provider (penguin-aaa). Gough is its OWN first-party issuer:
+    # it mints ES256 access/id tokens with an OIDCProvider and validates its
+    # own tokens locally via a StaticKeyVerifier (public key exported from the
+    # keystore) -- no external JWKS/discovery endpoint. penguin-aaa forbids
+    # HS256 and requires the issuer to be an https URL even in dev.
+    OIDC_ISSUER = os.getenv("OIDC_ISSUER", "https://gough.localhost.local")
+    OIDC_AUDIENCE = os.getenv("OIDC_AUDIENCE", "gough-api")
+    OIDC_ALGORITHM = "ES256"
+    # File-backed ES256 keystore path (production; persists across restarts and
+    # is shared across replicas via a mounted secret). Dev/test use an
+    # in-memory keystore and ignore this.
+    GOUGH_KEY_STORE_PATH = os.getenv(
+        "GOUGH_KEY_STORE_PATH", "/var/gough/keys/oidc_keys.json"
+    )
+
     # Database - PyDAL compatible with multi-DB support
     DB_TYPE = os.getenv("DB_TYPE", "postgres")
     DB_HOST = os.getenv("DB_HOST", "localhost")
     DB_PORT = os.getenv("DB_PORT", "5432")
     DB_NAME = os.getenv("DB_NAME", "gough_db")
     DB_USER = os.getenv("DB_USER", "gough_user")
-    DB_PASS = os.getenv("DB_PASS", "gough_pass")
+    DB_PASS = os.getenv("DB_PASS", "")
     DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
 
     # Secrets Management
@@ -96,16 +109,31 @@ class Config:
     # Encryption key for DB-based secrets (Fernet)
     ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
 
-    # CORS
-    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
+    # CORS. Fail-closed: no wildcard default. Unset means "no explicit
+    # operator choice"; app.create_app() resolves that to "*" only under
+    # DEBUG/TESTING and to "" (no cross-origin access) otherwise (regression:
+    # audit cors-wildcard 2026-09-22). An operator that explicitly sets
+    # CORS_ORIGINS=* in production is making their own informed choice, not
+    # hitting this default.
+    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "")
 
-    # Redis (for caching and sessions)
-    REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+    # Redis (for caching and sessions). Opt-in: unset means "not configured"
+    # (in-memory rate limiting, no cache). When set it MUST embed a strong
+    # password -- enforced at startup by app/security/required_secrets.py.
+    REDIS_URL = os.getenv("REDIS_URL", "")
 
     # Rate Limiting
     RATE_LIMIT_ENABLED = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
     RATE_LIMIT_REDIS_URL = os.getenv("RATE_LIMIT_REDIS_URL", REDIS_URL)
     RATE_LIMIT_DEFAULT = os.getenv("RATE_LIMIT_DEFAULT", "100/minute;1000/hour")
+    # Global floor applied to every /api/ route (regression: security audit
+    # 2026-09-22 -- only 6 of 106 input endpoints previously carried an
+    # explicit @rate_limit decorator). Existing per-route decorators keep
+    # applying ON TOP of this floor; it is never a replacement for them.
+    RATE_LIMIT_GLOBAL_DEFAULT = os.getenv("RATE_LIMIT_GLOBAL_DEFAULT", "120/minute")
+    # Tighter limit for unauthenticated, auth-sensitive entry points (login,
+    # agent enrollment/refresh) -- the highest-value brute-force targets.
+    RATE_LIMIT_AUTH_SENSITIVE = os.getenv("RATE_LIMIT_AUTH_SENSITIVE", "10/minute")
 
     # Audit Logging
     AUDIT_ENABLED = os.getenv("AUDIT_ENABLED", "true").lower() == "true"
@@ -146,6 +174,21 @@ class Config:
             f"{db_type}://{cls.DB_USER}:{cls.DB_PASS}@"
             f"{cls.DB_HOST}:{cls.DB_PORT}/{cls.DB_NAME}"
         )
+
+    @classmethod
+    def validate_secrets(cls) -> None:
+        """Validate that required secrets are configured (called by create_app).
+
+        Delegates to app.security.required_secrets for every config class --
+        no DEBUG/TESTING bypass; tests supply explicit strong values.
+
+        Raises:
+            MissingSecretError: If any required secret is unset, empty or a
+                known default (a RuntimeError subclass).
+        """
+        from .security.required_secrets import validate_required_secrets
+
+        validate_required_secrets(cls)
 
 
 class DevelopmentConfig(Config):
