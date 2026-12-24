@@ -7,9 +7,10 @@ BIOMES = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SCRIPTS = {
     "k8s-worker": os.path.join(BIOMES, "k8s-worker", "scripts", "bootstrap.sh"),
     "k8s-controller": os.path.join(BIOMES, "k8s-controller", "scripts", "bootstrap.sh"),
+    "k8s-controller-join": os.path.join(BIOMES, "k8s-controller-join", "scripts", "bootstrap.sh"),
 }
 # Minimum curl invocations expected per script; guards against a regex that silently matches nothing.
-EXPECTED_MIN = {"k8s-worker": 1, "k8s-controller": 2}
+EXPECTED_MIN = {"k8s-worker": 1, "k8s-controller": 2, "k8s-controller-join": 1}
 # A curl command word: line start or a shell separator before it, whitespace, then its first argument.
 CURL_RE = re.compile(r"(?:^|[\s;|&(!])curl\s+(\S+)")
 

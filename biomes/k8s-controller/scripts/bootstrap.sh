@@ -380,6 +380,118 @@ controller_cilium() {
   kubectl wait --for=condition=Ready "node/$(hostname)" --timeout=300s
 }
 
+# Configure Cilium L2 VIP pool + announcement policy and/or default Gateway API Gateway when opted in.
+controller_cilium_gateway() {
+  export KUBECONFIG=/etc/kubernetes/admin.conf
+  local work=/var/lib/gough/biome/gateway
+  install -d -m 0700 "$work"
+  if [[ -n "${GOUGH_CILIUM_L2_VIP:-}" ]]; then
+    [[ "$GOUGH_KUBE_PROXY_REPLACEMENT" == "true" ]] \
+      || die "cilium_l2_vip requires kube_proxy_replacement=true"
+    cat > "$work/l2-vip.yaml" <<YAML
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: gough-default-l2
+spec:
+  externalIPs: true
+  loadBalancerIPs: true
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: gough-default-pool
+spec:
+  blocks:
+    - cidr: "${GOUGH_CILIUM_L2_VIP}/32"
+YAML
+    kubectl apply --server-side --force-conflicts -f "$work/l2-vip.yaml"
+    log "applied Cilium L2 VIP pool for ${GOUGH_CILIUM_L2_VIP}/32"
+  fi
+  if [[ "$GOUGH_CILIUM_GATEWAY_API" == "true" && -n "${GOUGH_CILIUM_GATEWAY_NAME:-}" ]]; then
+    cat > "$work/gateway.yaml" <<YAML
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${GOUGH_CILIUM_GATEWAY_NAMESPACE}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: ${GOUGH_CILIUM_GATEWAY_NAME}
+  namespace: ${GOUGH_CILIUM_GATEWAY_NAMESPACE}
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: ${GOUGH_CILIUM_GATEWAY_TLS_SECRET}
+YAML
+    kubectl apply --server-side --force-conflicts -f "$work/gateway.yaml"
+    log "applied Cilium Gateway ${GOUGH_CILIUM_GATEWAY_NAMESPACE}/${GOUGH_CILIUM_GATEWAY_NAME}"
+  fi
+}
+
+# Deploy Tetragon runtime enforcement and optional baseline TracingPolicy from the verified mirror when opted in.
+controller_tetragon() {
+  [[ "${GOUGH_TETRAGON_ENABLED:-false}" == "true" ]] || { log "tetragon_enabled=false; skipping"; return 0; }
+  export KUBECONFIG=/etc/kubernetes/admin.conf
+  [[ -n "${GOUGH_TETRAGON_MANIFEST_URL:-}" && -n "${GOUGH_TETRAGON_MANIFEST_SHA256:-}" ]] \
+    || die "tetragon_enabled=true requires tetragon_manifest_url and tetragon_manifest_sha256"
+  local work=/var/lib/gough/biome/tetragon
+  rm -rf "$work"
+  install -d -m 0700 "$work"
+  fetch_verified "$GOUGH_TETRAGON_MANIFEST_URL" "$GOUGH_TETRAGON_MANIFEST_SHA256" "$work/tetragon.yaml"
+  kubectl apply --server-side --force-conflicts -f "$work/tetragon.yaml"
+  kubectl -n kube-system rollout status daemonset/tetragon --timeout=300s
+  if [[ -n "${GOUGH_TETRAGON_BASELINE_POLICY_URL:-}" ]]; then
+    [[ -n "${GOUGH_TETRAGON_BASELINE_POLICY_SHA256:-}" ]] \
+      || die "tetragon_baseline_policy_url requires tetragon_baseline_policy_sha256"
+    fetch_verified "$GOUGH_TETRAGON_BASELINE_POLICY_URL" "$GOUGH_TETRAGON_BASELINE_POLICY_SHA256" "$work/baseline-policy.yaml"
+    kubectl apply --server-side --force-conflicts -f "$work/baseline-policy.yaml"
+    log "applied Tetragon baseline TracingPolicy"
+  fi
+  log "Tetragon runtime enforcement ready"
+}
+
+# Deploy ArgoCD into the argocd namespace from the verified mirror when opted in.
+controller_argocd() {
+  [[ "${GOUGH_ARGOCD_ENABLED:-false}" == "true" ]] || { log "argocd_enabled=false; skipping"; return 0; }
+  export KUBECONFIG=/etc/kubernetes/admin.conf
+  [[ -n "${GOUGH_ARGOCD_MANIFEST_URL:-}" && -n "${GOUGH_ARGOCD_MANIFEST_SHA256:-}" ]] \
+    || die "argocd_enabled=true requires argocd_manifest_url and argocd_manifest_sha256"
+  local work=/var/lib/gough/biome/argocd
+  rm -rf "$work"
+  install -d -m 0700 "$work"
+  fetch_verified "$GOUGH_ARGOCD_MANIFEST_URL" "$GOUGH_ARGOCD_MANIFEST_SHA256" "$work/argocd.yaml"
+  kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply --server-side -f -
+  kubectl apply --server-side --force-conflicts -n argocd -f "$work/argocd.yaml"
+  kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
+  log "ArgoCD ready in namespace argocd"
+}
+
+# Deploy cluster Storage CSI / provisioner from the verified mirror when opted in.
+controller_storage_csi() {
+  [[ "${GOUGH_STORAGE_CSI_ENABLED:-false}" == "true" ]] || { log "storage_csi_enabled=false; skipping"; return 0; }
+  export KUBECONFIG=/etc/kubernetes/admin.conf
+  [[ -n "${GOUGH_STORAGE_CSI_MANIFEST_URL:-}" && -n "${GOUGH_STORAGE_CSI_MANIFEST_SHA256:-}" ]] \
+    || die "storage_csi_enabled=true requires storage_csi_manifest_url and storage_csi_manifest_sha256"
+  local work=/var/lib/gough/biome/storage-csi
+  rm -rf "$work"
+  install -d -m 0700 "$work"
+  fetch_verified "$GOUGH_STORAGE_CSI_MANIFEST_URL" "$GOUGH_STORAGE_CSI_MANIFEST_SHA256" "$work/storage-csi.yaml"
+  kubectl apply --server-side --force-conflicts -f "$work/storage-csi.yaml"
+  log "Storage CSI manifest applied"
+}
+
 # Delete every bootstrap token except the report token, so only the short-TTL token survives.
 prune_bootstrap_tokens() {
   local keep="${1%%.*}" id
@@ -420,17 +532,29 @@ report_locally() {
 
 # Mint a short-TTL report token, store join material locally (mode 600), deliver it per report_mode, then prune other bootstrap tokens.
 controller_publish_join() {
-  local out token hash json
+  local out token hash cert_key="" json
   out="$(kubeadm token create --ttl "$GOUGH_JOIN_TOKEN_TTL" --print-join-command)"
   [[ "$out" =~ --token\ ([a-z0-9]{6}\.[a-z0-9]{16}) ]] || die "could not parse join token"
   token="${BASH_REMATCH[1]}"
   [[ "$out" =~ --discovery-token-ca-cert-hash\ (sha256:[0-9a-f]{64}) ]] || die "could not parse CA cert hash"
   hash="${BASH_REMATCH[1]}"
+  if [[ "${GOUGH_HA_CONTROL_PLANE:-false}" == "true" ]]; then
+    local cert_out
+    cert_out="$(kubeadm init phase upload-certs --upload-certs 2>/dev/null)" || die "kubeadm upload-certs failed"
+    cert_key="$(printf '%s\n' "$cert_out" | grep -Eo '^[0-9a-f]{64}$' | tail -n 1)"
+    [[ "$cert_key" =~ ^[0-9a-f]{64}$ ]] || die "could not parse control-plane certificate key"
+  fi
   install -m 0600 /dev/null "$JOIN_FILE"
   printf 'GOUGH_JOIN_ENDPOINT=%s\nGOUGH_JOIN_TOKEN=%s\nGOUGH_JOIN_CA_CERT_HASH=%s\n' \
     "$GOUGH_CONTROL_PLANE_ENDPOINT" "$token" "$hash" > "$JOIN_FILE"
-  json=$(printf '{"biome":"%s","hostname":"%s","join_endpoint":"%s","join_token":"%s","ca_cert_hash":"%s","cilium_version":"%s"}' \
-    "$ROLE" "$(hostname)" "$GOUGH_CONTROL_PLANE_ENDPOINT" "$token" "$hash" "$GOUGH_CILIUM_VERSION")
+  if [[ -n "$cert_key" ]]; then
+    printf 'GOUGH_CERTIFICATE_KEY=%s\n' "$cert_key" >> "$JOIN_FILE"
+    json=$(printf '{"biome":"%s","hostname":"%s","join_endpoint":"%s","join_token":"%s","ca_cert_hash":"%s","certificate_key":"%s","cilium_version":"%s"}' \
+      "$ROLE" "$(hostname)" "$GOUGH_CONTROL_PLANE_ENDPOINT" "$token" "$hash" "$cert_key" "$GOUGH_CILIUM_VERSION")
+  else
+    json=$(printf '{"biome":"%s","hostname":"%s","join_endpoint":"%s","join_token":"%s","ca_cert_hash":"%s","cilium_version":"%s"}' \
+      "$ROLE" "$(hostname)" "$GOUGH_CONTROL_PLANE_ENDPOINT" "$token" "$hash" "$GOUGH_CILIUM_VERSION")
+  fi
   case "$GOUGH_REPORT_MODE" in
     hub) report_to_hub "$json" ;;
     local) report_locally "$json" ;;
@@ -440,7 +564,7 @@ controller_publish_join() {
   log "default bootstrap tokens pruned; only the report token remains"
 }
 
-# Entry point: prepare the node, bring up the control plane, install Cilium, publish join material.
+# Entry point: prepare the node, bring up the control plane, install Cilium and opted-in add-ons, publish join material.
 main() {
   require_params GOUGH_HOSTNAME GOUGH_APT_MIRROR GOUGH_K8S_APT_REPO GOUGH_K8S_APT_KEY_URL \
     GOUGH_K8S_APT_KEY_SHA256 GOUGH_K8S_VERSION GOUGH_K8S_PACKAGE_VERSION \
@@ -452,6 +576,10 @@ main() {
   run_step node-prep prepare_node
   run_step control-plane-init controller_init
   run_step cilium controller_cilium
+  run_step cilium-gateway controller_cilium_gateway
+  run_step tetragon controller_tetragon
+  run_step argocd controller_argocd
+  run_step storage-csi controller_storage_csi
   run_step join-material controller_publish_join
   log "k8s-controller biome complete"
 }

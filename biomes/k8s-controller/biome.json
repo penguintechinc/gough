@@ -363,6 +363,118 @@
       "type": "bool",
       "default": false,
       "description": "Add the public upstream (e.g. registry-1.docker.io) as a containerd fallback behind registry_mirror. Default false: mirror-only, so airgapped nodes never dial public registries."
+    },
+    {
+      "name": "ha_control_plane",
+      "type": "bool",
+      "default": false,
+      "description": "Upload control-plane certs via kubeadm and include certificate_key in join material so k8s-controller-join nodes can join as HA peers."
+    },
+    {
+      "name": "cilium_l2_vip",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:(?:\\d{1,3}\\.){3}\\d{1,3})?$",
+      "description": "Optional IPv4 VIP advertised via CiliumL2AnnouncementPolicy + CiliumLoadBalancerIPPool (e.g. 192.168.7.129). Requires kube_proxy_replacement=true."
+    },
+    {
+      "name": "cilium_gateway_name",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$",
+      "description": "Optional Gateway resource name to create when cilium_gateway_api=true (e.g. dal2-gateway). Empty skips creating a default Gateway."
+    },
+    {
+      "name": "cilium_gateway_namespace",
+      "type": "string",
+      "default": "cilium-gateway",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "Namespace for the default Cilium Gateway resource."
+    },
+    {
+      "name": "cilium_gateway_tls_secret",
+      "type": "string",
+      "default": "penguintech-cloud-wildcard-tls",
+      "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$",
+      "description": "TLS Secret name referenced by the Gateway HTTPS listener (referenced by name only; never committed)."
+    },
+    {
+      "name": "tetragon_enabled",
+      "type": "bool",
+      "default": false,
+      "description": "Deploy Cilium Tetragon runtime enforcement from the operator mirror. Requires tetragon_manifest_url and tetragon_manifest_sha256."
+    },
+    {
+      "name": "tetragon_manifest_url",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:https?://\\S+)?$",
+      "description": "URL of the mirrored, digest-pinned Tetragon install manifest YAML.",
+      "scheme": "mirror"
+    },
+    {
+      "name": "tetragon_manifest_sha256",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:[0-9a-f]{64})?$",
+      "description": "sha256 of tetragon_manifest_url."
+    },
+    {
+      "name": "tetragon_baseline_policy_url",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:https?://\\S+)?$",
+      "description": "Optional URL of a mirrored Tetragon TracingPolicy baseline manifest applied after Tetragon is ready.",
+      "scheme": "mirror"
+    },
+    {
+      "name": "tetragon_baseline_policy_sha256",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:[0-9a-f]{64})?$",
+      "description": "sha256 of tetragon_baseline_policy_url. Required when tetragon_baseline_policy_url is set."
+    },
+    {
+      "name": "argocd_enabled",
+      "type": "bool",
+      "default": false,
+      "description": "Deploy ArgoCD into the argocd namespace from the operator mirror. Requires argocd_manifest_url and argocd_manifest_sha256."
+    },
+    {
+      "name": "argocd_manifest_url",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:https?://\\S+)?$",
+      "description": "URL of the mirrored, digest-pinned ArgoCD install manifest YAML.",
+      "scheme": "mirror"
+    },
+    {
+      "name": "argocd_manifest_sha256",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:[0-9a-f]{64})?$",
+      "description": "sha256 of argocd_manifest_url."
+    },
+    {
+      "name": "storage_csi_enabled",
+      "type": "bool",
+      "default": false,
+      "description": "Deploy the cluster Storage CSI / provisioner manifest from the operator mirror. Requires storage_csi_manifest_url and storage_csi_manifest_sha256."
+    },
+    {
+      "name": "storage_csi_manifest_url",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:https?://\\S+)?$",
+      "description": "URL of the mirrored, digest-pinned Storage CSI install manifest YAML.",
+      "scheme": "mirror"
+    },
+    {
+      "name": "storage_csi_manifest_sha256",
+      "type": "string",
+      "default": "",
+      "pattern": "^(?:[0-9a-f]{64})?$",
+      "description": "sha256 of storage_csi_manifest_url."
     }
   ]
 }

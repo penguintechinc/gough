@@ -11,7 +11,7 @@ import unittest
 
 BIOMES = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LIB_DIR = os.path.join(BIOMES, "_lib")
-BIOME_NAMES = ("k8s-controller", "k8s-worker")
+BIOME_NAMES = ("k8s-controller", "k8s-controller-join", "k8s-worker")
 BLOCK = re.compile(r"# BEGIN node-prep.*?# END node-prep", re.DOTALL)
 
 

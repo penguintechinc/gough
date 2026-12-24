@@ -10,7 +10,7 @@ Gough is a two-phase LXD + Kubernetes provisioning platform that:
 
 1. **Phase 1 (Discovery):** PXE-boots new hardware, inventories CPU/RAM/disks/NICs, detects SMART warnings, validates BMC certificates, collects hardware tags
 2. **Phase 2 (Deployment):** Cloud-init configures networking, installs LXD, joins existing cluster, deploys user-selected Biomes (cloud-init-based workloads)
-3. **Orchestration:** Manages Biomes (k8s-primary, k8s-worker, nest-agent, vault-leader, etc.) across LXD containers + Kubernetes, with live migration, capacity forecasting, and multi-cluster DR
+3. **Orchestration:** Manages Biomes (k8s-primary, k8s-worker, nest-agent, vault-leader, etc.) across LXD containers + Kubernetes, with ArgoCD GitOps continuous delivery, live migration, capacity forecasting, and multi-cluster DR
 
 ---
 
@@ -51,11 +51,12 @@ Gough is a two-phase LXD + Kubernetes provisioning platform that:
     │  ┌─────────────────────────────────┐   │
     │  │ Host Node (LXD + kubelet)       │   │
     │  │ ├─ Container: k8s-primary       │   │
+    │  │ │   └─ ArgoCD GitOps Engine     │   │
     │  │ ├─ Container: k8s-worker        │   │
     │  │ ├─ Container: nest-agent        │   │
-    │  │ └─ (user-defined biomes)          │   │
+    │  │ └─ (user-defined biomes)        │   │
     │  └─────────────────────────────────┘   │
-    │             (Repeated per node)         │
+    │             (Repeated per node)        │
     └─────────────────────────────────────────┘
 ```
 
@@ -74,6 +75,7 @@ Gough is a two-phase LXD + Kubernetes provisioning platform that:
 | **Prometheus** | Metrics, alerting | Prometheus | 9090 |
 | **NATS** | Event streaming | NATS | 4222 |
 | **Kubernetes** | Workload orchestration | Kubernetes 1.31+ | 6443 |
+| **ArgoCD** | Cluster GitOps & continuous delivery | ArgoCD | 8080 (in-cluster) |
 | **LXD** | Container/VM host | Canonical LXD | 8443 |
 
 ---

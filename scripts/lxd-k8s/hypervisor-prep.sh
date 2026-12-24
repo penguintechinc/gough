@@ -218,7 +218,7 @@ validate_net_values() {
     v="${!k:-}"
     [[ -z "${v}" ]] || valid_ipv4 "${v}" || die "${k} is not a valid IPv4 address (value not printed)"
   done
-  for k in MGMT_IP_CIDR BR0_IP_CIDR WORKER_IP_CIDR; do
+  for k in MGMT_IP_CIDR BR0_IP_CIDR WORKER_IP_CIDR CONTROLLER_IP_CIDR; do
     v="${!k:-}"
     [[ -z "${v}" ]] || valid_cidr4 "${v}" || die "${k} is not a valid IPv4 CIDR (value not printed)"
   done
@@ -463,6 +463,7 @@ usage() {
 Usage: hypervisor-prep.sh [--dry-run] [all|preflight|detect|kernel|netplan|lxd|profile|worker|ssh|help]
   detect: read-only NIC role detection (MGMT_IFACE, UPLINK_MODE, UPLINK_IFACE, BOND_MEMBER_1/2); changes nothing. Skipped under TOBOGGANING=1.
   profile: render the k8s-worker biome and apply its LXD profile only (no instance).
+  controller: render and launch the k8s-controller biome (primary control plane + Cilium + opted-in add-ons).
   worker: render the biome, create the STOPPED instance, push secrets.env, start, wait for biome-report.done (WAIT_SECONDS).
   profile/worker/all need NODE_ENV_FILE. BIOMES_DIR points at the biomes directory (default <script dir>/../../biomes).
 EOF
@@ -1822,6 +1823,184 @@ launch_worker() {
   confirm_secrets_removed
 }
 
+# build_controller_params fills PARAM_JSON with k8s-controller parameters (including optional HA & add-on flags).
+build_controller_params() {
+  local bridge_label bridge_value allow_priv=false accept=false k pair envk bkey
+  PARAM_JSON=""
+  MISSING_PARAMS=""
+  CONTROLLER_NAME="${CONTROLLER_NAME:-${NODE_ID}-controller}"
+  if [[ -n "${K8S_APT_BASE}" && "${K8S_APT_BASE}" != */ ]]; then
+    K8S_APT_BASE="${K8S_APT_BASE}/"
+  fi
+  if [[ -z "${K8S_APT_KEY_URL}" && -n "${K8S_APT_BASE}" ]]; then
+    K8S_APT_KEY_URL="${K8S_APT_BASE}Release.key"
+  fi
+  if is_toboggan; then
+    bridge_label="APP_IFACE"
+    bridge_value="${APP_IFACE}"
+  else
+    bridge_label="BRIDGE_NAME"
+    bridge_value="${BRIDGE_NAME}"
+  fi
+  local adv_ip="${APISERVER_ADVERTISE_ADDRESS:-${CONTROLLER_IP_CIDR%/*}}"
+  local cp_ep="${CONTROL_PLANE_ENDPOINT:-${adv_ip}:6443}"
+  add_param hostname CONTROLLER_NAME "${CONTROLLER_NAME}" 1
+  add_param instance_name CONTROLLER_NAME "${CONTROLLER_NAME}" 1
+  add_param static_ip CONTROLLER_IP_CIDR "${CONTROLLER_IP_CIDR:-}" 1
+  add_param gateway GATEWAY "${GATEWAY}" 1
+  add_param dns_servers DNS "${DNS}" 1
+  add_param apiserver_advertise_address APISERVER_ADVERTISE_ADDRESS "${adv_ip}" 1
+  add_param control_plane_endpoint CONTROL_PLANE_ENDPOINT "${cp_ep}" 1
+  add_param bridge "${bridge_label}" "${bridge_value}" 1
+  add_param apt_mirror UBUNTU_APT_URI "${UBUNTU_APT_URI}" 1
+  add_param k8s_apt_repo K8S_APT_BASE "${K8S_APT_BASE}" 1
+  add_param k8s_apt_key_url K8S_APT_KEY_URL "${K8S_APT_KEY_URL}" 1
+  add_param k8s_apt_key_sha256 K8S_APT_KEY_SHA256 "${K8S_APT_KEY_SHA256}" 1
+  add_param containerd_package_version CONTAINERD_VERSION "${CONTAINERD_VERSION}" 1
+  add_param registry_mirror REGISTRY_MIRROR "${REGISTRY_MIRROR}" 1
+  add_param chart_mirror_url CHART_MIRROR_URL "${CHART_MIRROR_URL:-}" 1
+  add_param cilium_chart_sha256 CILIUM_CHART_SHA256 "${CILIUM_CHART_SHA256:-}" 1
+  add_param cilium_crds_url CILIUM_CRDS_URL "${CILIUM_CRDS_URL:-}" 1
+  add_param cilium_crds_sha256 CILIUM_CRDS_SHA256 "${CILIUM_CRDS_SHA256:-}" 1
+  add_param cilium_cli_url CILIUM_CLI_URL "${CILIUM_CLI_URL:-}" 1
+  add_param cilium_cli_sha256 CILIUM_CLI_SHA256 "${CILIUM_CLI_SHA256:-}" 1
+  for k in K8S_VERSION K8S_PACKAGE_VERSION MIRRORED_REGISTRIES ALLOW_REGISTRY_FALLBACK INTERNAL_CA_URL INTERNAL_CA_SHA256; do
+    if [[ -n "${!k}" ]]; then
+      check_value "${k}" "${!k}"
+    fi
+  done
+  if [[ -z "${K8S_PACKAGE_VERSION}" && -n "${K8S_VERSION}" ]]; then
+    K8S_PACKAGE_VERSION="${K8S_VERSION}-1.1"
+  fi
+  add_param k8s_version K8S_VERSION "${K8S_VERSION}" 0
+  add_param k8s_package_version K8S_PACKAGE_VERSION "${K8S_PACKAGE_VERSION}" 0
+  add_param mirrored_registries MIRRORED_REGISTRIES "${MIRRORED_REGISTRIES}" 0
+  add_param internal_ca_url INTERNAL_CA_URL "${INTERNAL_CA_URL}" 0
+  add_param internal_ca_sha256 INTERNAL_CA_SHA256 "${INTERNAL_CA_SHA256}" 0
+  add_param cilium_version CILIUM_VERSION "${CILIUM_VERSION:-}" 0
+  add_param report_mode REPORT_MODE "${REPORT_MODE:-}" 0
+  add_param report_url REPORT_URL "${REPORT_URL:-}" 0
+  add_param gateway_api_crds_url GATEWAY_API_CRDS_URL "${GATEWAY_API_CRDS_URL:-}" 0
+  add_param gateway_api_crds_sha256 GATEWAY_API_CRDS_SHA256 "${GATEWAY_API_CRDS_SHA256:-}" 0
+  add_param cilium_l2_vip CILIUM_L2_VIP "${CILIUM_L2_VIP:-}" 0
+  add_param cilium_gateway_name CILIUM_GATEWAY_NAME "${CILIUM_GATEWAY_NAME:-}" 0
+  add_param cilium_gateway_namespace CILIUM_GATEWAY_NAMESPACE "${CILIUM_GATEWAY_NAMESPACE:-}" 0
+  add_param cilium_gateway_tls_secret CILIUM_GATEWAY_TLS_SECRET "${CILIUM_GATEWAY_TLS_SECRET:-}" 0
+  add_param tetragon_manifest_url TETRAGON_MANIFEST_URL "${TETRAGON_MANIFEST_URL:-}" 0
+  add_param tetragon_manifest_sha256 TETRAGON_MANIFEST_SHA256 "${TETRAGON_MANIFEST_SHA256:-}" 0
+  add_param tetragon_baseline_policy_url TETRAGON_BASELINE_POLICY_URL "${TETRAGON_BASELINE_POLICY_URL:-}" 0
+  add_param tetragon_baseline_policy_sha256 TETRAGON_BASELINE_POLICY_SHA256 "${TETRAGON_BASELINE_POLICY_SHA256:-}" 0
+  add_param argocd_manifest_url ARGOCD_MANIFEST_URL "${ARGOCD_MANIFEST_URL:-}" 0
+  add_param argocd_manifest_sha256 ARGOCD_MANIFEST_SHA256 "${ARGOCD_MANIFEST_SHA256:-}" 0
+  add_param storage_csi_manifest_url STORAGE_CSI_MANIFEST_URL "${STORAGE_CSI_MANIFEST_URL:-}" 0
+  add_param storage_csi_manifest_sha256 STORAGE_CSI_MANIFEST_SHA256 "${STORAGE_CSI_MANIFEST_SHA256:-}" 0
+  for pair in \
+    "KUBE_PROXY_REPLACEMENT:kube_proxy_replacement" \
+    "CILIUM_GATEWAY_API:cilium_gateway_api" \
+    "CILIUM_HUBBLE:cilium_hubble" \
+    "HA_CONTROL_PLANE:ha_control_plane" \
+    "TETRAGON_ENABLED:tetragon_enabled" \
+    "ARGOCD_ENABLED:argocd_enabled" \
+    "STORAGE_CSI_ENABLED:storage_csi_enabled" \
+    "ALLOW_REGISTRY_FALLBACK:allow_registry_fallback" \
+    "ALLOW_INSECURE_MIRRORS:allow_insecure_mirrors"; do
+    envk="${pair%%:*}"
+    bkey="${pair#*:}"
+    case "${!envk:-}" in
+      1|true) add_raw_param "${bkey}" true ;;
+      0|false) add_raw_param "${bkey}" false ;;
+      "") ;;
+      *) die "${envk} must be 0, 1, true, or false" ;;
+    esac
+  done
+  resolve_image_alias
+  add_param image_alias IMAGE_ALIAS "${IMAGE_ALIAS}" 0
+  add_param storage_pool STORAGE_POOL "${STORAGE_POOL}" 0
+  if [[ "${LAB_PRIVILEGED}" == "1" ]]; then
+    [[ "${I_ACCEPT_HOST_ROOT_RISK:-0}" == "1" ]] || die "LAB_PRIVILEGED=1 requires I_ACCEPT_HOST_ROOT_RISK=1"
+    allow_priv=true
+  fi
+  if [[ "${I_ACCEPT_HOST_ROOT_RISK:-0}" == "1" ]]; then
+    accept=true
+  fi
+  add_raw_param allow_privileged "${allow_priv}"
+  add_raw_param accept_host_root_risk "${accept}"
+  if [[ -n "${MISSING_PARAMS}" ]]; then
+    die "k8s-controller biome has required parameters with no value:${MISSING_PARAMS}"
+  fi
+  cidr_ok "${CONTROLLER_IP_CIDR}" || die "CONTROLLER_IP_CIDR is not a valid IPv4 CIDR: ${CONTROLLER_IP_CIDR}"
+  ip_in_cidr "${GATEWAY}" "${CONTROLLER_IP_CIDR}" || die "GATEWAY ${GATEWAY} is not inside ${CONTROLLER_IP_CIDR}"
+}
+
+# render_controller_biome renders the k8s-controller biome into RENDER_DIR and applies host kernel requirements.
+render_controller_biome() {
+  local full
+  [[ -f "${BIOMES_DIR}/_lib/render.py" ]] || die "BIOMES_DIR ${BIOMES_DIR} does not contain _lib/render.py"
+  [[ -f "${BIOMES_DIR}/k8s-controller/biome.json" ]] || die "BIOMES_DIR ${BIOMES_DIR} does not contain k8s-controller/biome.json"
+  new_tmp_dir RENDER_DIR
+  build_controller_params
+  printf '{%s}\n' "${PARAM_JSON}" > "${RENDER_DIR}/params.json"
+  chmod 0600 "${RENDER_DIR}/params.json"
+  if [[ -n "${REPORT_BOOTSTRAP_TOKEN:-}" ]]; then
+    full="{${PARAM_JSON},\"report_bootstrap_token\":\"${REPORT_BOOTSTRAP_TOKEN}\"}"
+  else
+    full="{${PARAM_JSON}}"
+  fi
+  log "rendering k8s-controller biome for ${CONTROLLER_NAME} (parameter values not printed)"
+  if ! printf '%s' "${full}" | python3 -I "${BIOMES_DIR}/_lib/render.py" --biome "${BIOMES_DIR}/k8s-controller" --params - --out "${RENDER_DIR}" --allowed-pools "${STORAGE_POOL}"; then
+    die "k8s-controller biome render failed (see message above)"
+  fi
+  unset full
+  apply_biome_host_requirements "${RENDER_DIR}"
+}
+
+# launch_controller renders the k8s-controller biome, applies its profile, boots the instance, and waits for completion.
+launch_controller() {
+  validate_modes
+  if is_toboggan; then
+    toboggan_inputs
+  else
+    bridge_present || die "bridge ${BRIDGE_NAME} is absent; apply netplan before launching the controller"
+  fi
+  render_controller_biome
+  check_worker_image "${RENDER_DIR}"
+  apply_worker_profile "${RENDER_DIR}"
+  local prev_worker="${WORKER_NAME}"
+  WORKER_NAME="${CONTROLLER_NAME}"
+  local profile image instance_lines kind key val rootpool="" rootsize=""
+  profile="$(json_field "${RENDER_DIR}/profile.json" name)" || die "cannot read profile name from profile.json"
+  image="$(json_field "${RENDER_DIR}/profile.json" image)" || die "cannot read image from profile.json"
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    log "[dry-run] lxc init ${IMAGE_REMOTE}:${image} ${CONTROLLER_NAME} -p default -p ${profile}"
+  else
+    run lxc init "${IMAGE_REMOTE}:${image}" "${CONTROLLER_NAME}" -p default -p "${profile}"
+    instance_lines="$(python3 -I -c 'import json,sys; i=json.load(open(sys.argv[1], encoding="utf-8")); [print("config", k, v) for k, v in sorted((i.get("config") or {}).items())]; r=(i.get("devices") or {}).get("root") or {}; print("device pool", r["pool"]); print("device size", r["size"])' "${RENDER_DIR}/instance.json")" \
+      || die "cannot read limits and root disk from instance.json"
+    while read -r kind key val; do
+      case "${kind}" in
+        config) run lxc config set "${CONTROLLER_NAME}" "${key}" "${val}" ;;
+        device)
+          if [[ "${key}" == "pool" ]]; then rootpool="${val}"; else rootsize="${val}"; fi
+          ;;
+      esac
+    done <<< "${instance_lines}"
+    run lxc config device override "${CONTROLLER_NAME}" root "pool=${rootpool}" "size=${rootsize}"
+    run_from_file "${RENDER_DIR}/user-data" lxc config set "${CONTROLLER_NAME}" cloud-init.user-data -
+    run_from_file "${RENDER_DIR}/network-config" lxc config set "${CONTROLLER_NAME}" cloud-init.network-config -
+    run lxc start "${CONTROLLER_NAME}"
+  fi
+  wait_worker_done
+  if [[ "${DRY_RUN}" != "1" && "${REPORT_MODE:-local}" != "hub" ]]; then
+    local out_report="${CONTROLLER_REPORT_OUT:-/var/lib/gough/${CONTROLLER_NAME}-join-report.json}"
+    install -d -m 0700 "$(dirname "${out_report}")"
+    install -m 0600 /dev/null "${out_report}"
+    run lxc file pull "${CONTROLLER_NAME}/var/lib/gough/biome-report.json" "${out_report}"
+    chmod 0600 "${out_report}"
+    log "pulled controller join report to ${out_report} (mode 0600)"
+  fi
+  WORKER_NAME="${prev_worker}"
+}
+
 # restrict_ssh_to_mgmt writes the sshd drop-in, socket override (FreeBind, when ssh.socket is active) or ssh.service network-online drop-in, and nftables file; applies them only with APPLY_SSH_RESTRICT=1.
 restrict_ssh_to_mgmt() {
   validate_network_inputs
@@ -1987,6 +2166,7 @@ main() {
     netplan) ensure_host_netplan ;;
     lxd) install_lxd; lxd_init ;;
     profile) render_worker_biome; check_worker_image "${RENDER_DIR}"; apply_worker_profile "${RENDER_DIR}" ;;
+    controller) launch_controller ;;
     worker) launch_worker ;;
     ssh) restrict_ssh_to_mgmt ;;
     *) usage >&2; die "unknown subcommand: ${cmd}" ;;

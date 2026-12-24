@@ -2561,3 +2561,102 @@ async def cancel_deployment(deployment_id: str):
         "deployment_id": str(deployment_id),
         "status": "cancelled",
     })
+
+
+@biomes_bp.route("/render", methods=["POST"])
+@auth_required
+async def render_biome_endpoint():
+    """Render a Gough biome via ``biomes/_lib/render.py`` and return non-secret metadata.
+
+    Spec: ``POST /api/v1/biomes/render`` — scope ``gough.biomes.write``.
+    """
+    from app.services.biome_orchestrator import BiomeOrchestrationError, render_biome_bundle
+
+    data = await request.get_json(silent=True) or {}
+    biome_name = data.get("biome")
+    params = data.get("params")
+    allowed_pools = data.get("allowed_pools")
+    if not biome_name or not isinstance(params, dict):
+        return err_validation("biome (string) and params (object) are required")
+    try:
+        bundle = render_biome_bundle(
+            biome_name,
+            params,
+            allowed_pools=allowed_pools if isinstance(allowed_pools, list) else None,
+        )
+    except BiomeOrchestrationError as exc:
+        return err_validation(str(exc))
+    return envelope_success(bundle.public_summary(), status_code=200)
+
+
+@biomes_bp.route("/join-material", methods=["POST"])
+async def ingest_biome_join_material():
+    """Receive hub-mode join material POSTed by ``k8s-controller`` ``bootstrap.sh``.
+
+    Authenticated by a one-time ``Authorization: Bearer <report_bootstrap_token>``
+    minted by the hub before controller launch. Never logs or echoes secret tokens.
+    """
+    from app.services.biome_orchestrator import (
+        BiomeOrchestrationError,
+        JoinMaterialAuthError,
+        get_join_material_store,
+    )
+
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        return err_unauthorized("Bearer report bootstrap token required")
+    bearer = auth_header[len("Bearer "):].strip()
+    payload = await request.get_json(silent=True)
+    store = get_join_material_store()
+    try:
+        record = store.ingest(bearer_token=bearer, payload=payload)
+    except JoinMaterialAuthError as exc:
+        return err_unauthorized(str(exc))
+    except BiomeOrchestrationError as exc:
+        return err_validation(str(exc))
+    return envelope_success(record.public_summary(), status_code=202)
+
+
+@biomes_bp.route("/deploy", methods=["POST"])
+@auth_required
+async def deploy_biome_to_lxd():
+    """Render a biome and dispatch the container to the configured LXD client.
+
+    Spec: ``POST /api/v1/biomes/deploy`` — scope ``gough.biomes.deploy``.
+    """
+    from app.clouds.lxd import LXDCloud
+    from app.services.biome_orchestrator import (
+        BiomeOrchestrationError,
+        dispatch_biome_to_lxd,
+        render_biome_bundle,
+    )
+
+    data = await request.get_json(silent=True) or {}
+    biome_name = data.get("biome")
+    params = data.get("params")
+    lxd_config = data.get("lxd_config") or {}
+    allowed_pools = data.get("allowed_pools")
+    if not biome_name or not isinstance(params, dict):
+        return err_validation("biome (string) and params (object) are required")
+    instance_name = str(params.get("instance_name") or params.get("hostname") or "")
+    if not instance_name:
+        return err_validation("params.instance_name or params.hostname is required")
+    try:
+        bundle = render_biome_bundle(
+            biome_name,
+            params,
+            allowed_pools=allowed_pools if isinstance(allowed_pools, list) else None,
+        )
+        cloud = LXDCloud(lxd_config)
+        client = cloud._get_client()
+        result = dispatch_biome_to_lxd(
+            lxd_client=client,
+            bundle=bundle,
+            instance_name=instance_name,
+        )
+    except BiomeOrchestrationError as exc:
+        return err_validation(str(exc))
+    except Exception as exc:  # noqa: BLE001
+        log.exception("biome.deploy.lxd_failed: %s", exc)
+        return err_internal(f"LXD biome dispatch failed: {exc}")
+    return envelope_success(result, status_code=202)
