@@ -1,12 +1,11 @@
-"""
-Configuration management for worker-ipxe.
+"""Configuration management for worker-ipxe.
 
 Loads configuration from environment variables with validation.
 """
 
 import os
 from dataclasses import dataclass
-from typing import Optional
+
 from decouple import config
 
 
@@ -22,10 +21,10 @@ class WorkerConfig:
     # DHCP configuration
     dhcp_mode: str  # full, proxy, disabled
     dhcp_interface: str
-    dhcp_subnet: Optional[str] = None
-    dhcp_range_start: Optional[str] = None
-    dhcp_range_end: Optional[str] = None
-    dhcp_gateway: Optional[str] = None
+    dhcp_subnet: str | None = None
+    dhcp_range_start: str | None = None
+    dhcp_range_end: str | None = None
+    dhcp_gateway: str | None = None
     dhcp_dns_servers: str = "8.8.8.8,8.8.4.4"
 
     # TFTP configuration
@@ -35,14 +34,14 @@ class WorkerConfig:
 
     # HTTP boot server
     http_port: int = 8080
-    http_boot_url: Optional[str] = None
+    http_boot_url: str | None = None
 
     # Storage (MinIO/S3)
-    storage_endpoint: Optional[str] = None
-    storage_access_key: Optional[str] = None
-    storage_secret_key: Optional[str] = None
+    storage_endpoint: str | None = None
+    storage_access_key: str | None = None
+    storage_secret_key: str | None = None
     storage_bucket_boot: str = "boot-images"
-    storage_bucket_eggs: str = "eggs"
+    storage_bucket_biomes: str = "biomes"
     storage_use_ssl: bool = False
 
     # Worker behavior
@@ -60,7 +59,6 @@ class WorkerConfig:
     @classmethod
     def from_env(cls) -> "WorkerConfig":
         """Load configuration from environment variables."""
-
         # Required settings
         api_manager_url = config("API_MANAGER_URL", default="http://api-manager:5000")
         worker_api_key = config("WORKER_API_KEY", default="worker-secret")
@@ -102,7 +100,7 @@ class WorkerConfig:
         storage_access_key = config("STORAGE_ACCESS_KEY", default=None)
         storage_secret_key = config("STORAGE_SECRET_KEY", default=None)
         storage_bucket_boot = config("STORAGE_BUCKET_BOOT_IMAGES", default="boot-images")
-        storage_bucket_eggs = config("STORAGE_BUCKET_EGGS", default="eggs")
+        storage_bucket_biomes = config("STORAGE_BUCKET_BIOMES", default="biomes")
         storage_use_ssl = config("STORAGE_USE_SSL", default=False, cast=bool)
 
         # Worker behavior
@@ -137,7 +135,7 @@ class WorkerConfig:
             storage_access_key=storage_access_key,
             storage_secret_key=storage_secret_key,
             storage_bucket_boot=storage_bucket_boot,
-            storage_bucket_eggs=storage_bucket_eggs,
+            storage_bucket_biomes=storage_bucket_biomes,
             storage_use_ssl=storage_use_ssl,
             heartbeat_interval=heartbeat_interval,
             enrollment_retry_interval=enrollment_retry_interval,
@@ -155,9 +153,10 @@ class WorkerConfig:
         # Construct from interface IP if possible
         try:
             import netifaces
+
             addrs = netifaces.ifaddresses(self.dhcp_interface)
             if netifaces.AF_INET in addrs:
-                ip = addrs[netifaces.AF_INET][0]['addr']
+                ip = addrs[netifaces.AF_INET][0]["addr"]
                 return f"http://{ip}:{self.http_port}"
         except Exception:
             pass

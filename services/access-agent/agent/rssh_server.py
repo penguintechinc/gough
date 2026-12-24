@@ -4,7 +4,6 @@ Provides SSH server that accepts connections with certificates
 signed by the Gough SSH CA. Spawns PTY sessions for shell access.
 """
 
-import logging
 import os
 import pty
 import select
@@ -13,17 +12,18 @@ import struct
 import subprocess
 import termios
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
 
 import paramiko
 from paramiko import RSAKey, ServerInterface, Transport
+from penguintechinc_utils import get_logger
 
 from .cert_validator import CertificateInfo, CertificateValidator
 from .config import AgentConfig
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 @dataclass
@@ -33,11 +33,11 @@ class ShellSession:
     session_id: str
     channel: paramiko.Channel
     transport: Transport
-    principals: List[str]
-    master_fd: Optional[int] = None
-    slave_fd: Optional[int] = None
-    process: Optional[subprocess.Popen] = None
-    reader_thread: Optional[threading.Thread] = None
+    principals: list[str]
+    master_fd: int | None = None
+    slave_fd: int | None = None
+    process: subprocess.Popen | None = None
+    reader_thread: threading.Thread | None = None
     running: bool = False
 
 
@@ -47,7 +47,7 @@ class SSHServerInterface(ServerInterface):
     def __init__(
         self,
         cert_validator: CertificateValidator,
-        allowed_principals: Optional[List[str]] = None,
+        allowed_principals: list[str] | None = None,
     ):
         """Initialize SSH server interface.
 
@@ -57,8 +57,8 @@ class SSHServerInterface(ServerInterface):
         """
         self.cert_validator = cert_validator
         self.allowed_principals = allowed_principals
-        self.authenticated_user: Optional[str] = None
-        self.cert_info: Optional[CertificateInfo] = None
+        self.authenticated_user: str | None = None
+        self.cert_info: CertificateInfo | None = None
 
         super().__init__()
 
@@ -86,10 +86,7 @@ class SSHServerInterface(ServerInterface):
 
             # Check username matches a principal
             if username not in self.cert_info.principals:
-                log.warning(
-                    f"Username {username} not in principals "
-                    f"{self.cert_info.principals}"
-                )
+                log.warning(f"Username {username} not in principals {self.cert_info.principals}")
                 return paramiko.AUTH_FAILED
 
             self.authenticated_user = username
@@ -155,8 +152,8 @@ class RSSHServer:
         self,
         config: AgentConfig,
         cert_validator: CertificateValidator,
-        on_session_start: Optional[Callable[[str], None]] = None,
-        on_session_end: Optional[Callable[[str], None]] = None,
+        on_session_start: Callable[[str], None] | None = None,
+        on_session_end: Callable[[str], None] | None = None,
     ):
         """Initialize rssh server.
 
@@ -172,10 +169,10 @@ class RSSHServer:
         self.on_session_end = on_session_end
 
         self._running = False
-        self._server_socket: Optional[socket.socket] = None
-        self._host_key: Optional[RSAKey] = None
-        self._sessions: Dict[str, ShellSession] = {}
-        self._accept_thread: Optional[threading.Thread] = None
+        self._server_socket: socket.socket | None = None
+        self._host_key: RSAKey | None = None
+        self._sessions: dict[str, ShellSession] = {}
+        self._accept_thread: threading.Thread | None = None
         self._lock = threading.Lock()
 
     def _ensure_host_key(self) -> RSAKey:
@@ -211,9 +208,7 @@ class RSSHServer:
         self._server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
         try:
-            self._server_socket.bind(
-                (self.config.rssh_listen_host, self.config.rssh_listen_port)
-            )
+            self._server_socket.bind((self.config.rssh_listen_host, self.config.rssh_listen_port))
             self._server_socket.listen(10)
             self._server_socket.settimeout(1.0)
 
@@ -276,7 +271,7 @@ class RSSHServer:
                 )
                 thread.start()
 
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except Exception as e:
                 if self._running:
@@ -320,10 +315,12 @@ class RSSHServer:
             if not channel.recv_ready():
                 # Give time for shell request
                 import time
+
                 time.sleep(0.5)
 
             # Generate session ID
             import uuid
+
             session_id = str(uuid.uuid4())
 
             # Create session
@@ -341,10 +338,7 @@ class RSSHServer:
             if self.on_session_start:
                 self.on_session_start(session_id)
 
-            log.info(
-                f"Shell session {session_id} started for "
-                f"user {server.authenticated_user}"
-            )
+            log.info(f"Shell session {session_id} started for user {server.authenticated_user}")
 
             # Start shell
             self._start_shell(session, server.authenticated_user or "root")
@@ -433,6 +427,7 @@ class RSSHServer:
                 # This is handled by the channel callback
 
                 import time
+
                 time.sleep(0.01)
 
             except Exception as e:
@@ -479,6 +474,7 @@ class RSSHServer:
         """
         try:
             import fcntl
+
             winsize = struct.pack("HHHH", rows, cols, 0, 0)
             fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize)
         except Exception as e:

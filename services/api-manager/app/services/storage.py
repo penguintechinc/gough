@@ -13,13 +13,14 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import boto3
 from botocore.client import Config as BotoConfig
 from botocore.exceptions import BotoCoreError, ClientError
 
+from ..db.run_db import run_db
 from ..models import get_db
 
 log = logging.getLogger(__name__)
@@ -332,9 +333,7 @@ class StorageService:
 
         return await asyncio.to_thread(_list)
 
-    async def delete_object(
-        self, object_key: str, bucket: str | None = None
-    ) -> dict[str, Any]:
+    async def delete_object(self, object_key: str, bucket: str | None = None) -> dict[str, Any]:
         """Delete object from bucket.
 
         Args:
@@ -392,9 +391,7 @@ class StorageService:
                     }
 
                 if create_config:
-                    response = client.create_bucket(
-                        Bucket=bucket_name, **create_config
-                    )
+                    response = client.create_bucket(Bucket=bucket_name, **create_config)
                 else:
                     response = client.create_bucket(Bucket=bucket_name)
 
@@ -485,20 +482,28 @@ async def get_storage_service(
 
     db = get_db()
 
-    if config_id:
-        config_row = db(
-            (db.storage_config.id == config_id) & (db.storage_config.is_active == True)
-        ).select().first()
-    elif config_name:
-        config_row = db(
-            (db.storage_config.name == config_name)
-            & (db.storage_config.is_active == True)
-        ).select().first()
-    else:
-        config_row = db(
-            (db.storage_config.is_default == True)
-            & (db.storage_config.is_active == True)
-        ).select().first()
+    # Regression: gh-22. Off the event loop via run_db() instead of blocking
+    # the request coroutine inline.
+    def _fetch_config() -> Any:
+        if config_id:
+            return (
+                db((db.storage_config.id == config_id) & (db.storage_config.is_active == True))
+                .select()
+                .first()
+            )
+        elif config_name:
+            return (
+                db((db.storage_config.name == config_name) & (db.storage_config.is_active == True))
+                .select()
+                .first()
+            )
+        return (
+            db((db.storage_config.is_default == True) & (db.storage_config.is_active == True))
+            .select()
+            .first()
+        )
+
+    config_row = await run_db(_fetch_config)
 
     if not config_row:
         raise StorageConfigNotFoundError(config_id=config_id, config_name=config_name)
@@ -506,16 +511,12 @@ async def get_storage_service(
     config = StorageConfig.from_row(config_row)
 
     if not config.credentials_path:
-        raise StorageAccessError(
-            f"No credentials path configured for storage {config.name}"
-        )
+        raise StorageAccessError(f"No credentials path configured for storage {config.name}")
 
     try:
         secrets_manager = await get_secrets_manager()
         credentials = await secrets_manager.get_secret(config.credentials_path)
     except Exception as e:
-        raise StorageAccessError(
-            f"Failed to load credentials from {config.credentials_path}: {e}"
-        )
+        raise StorageAccessError(f"Failed to load credentials from {config.credentials_path}: {e}")
 
     return StorageService(config, credentials)

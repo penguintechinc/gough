@@ -10,16 +10,17 @@ Rate limiting strategies:
 - Token bucket
 """
 
+import asyncio
 import hashlib
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from functools import wraps
-from typing import Any, Callable, Optional, Tuple
+from typing import Any
 
-import asyncio
-from quart import Quart, current_app, g, request, jsonify
+from quart import Quart, current_app, g, jsonify, request
 
 
 class RateLimitStrategy(Enum):
@@ -78,15 +79,13 @@ class InMemoryStorage:
         if now - self._last_cleanup < self._cleanup_interval:
             return
 
-        expired_keys = [
-            k for k, v in self._data.items() if v.get("expires_at", 0) < now
-        ]
+        expired_keys = [k for k, v in self._data.items() if v.get("expires_at", 0) < now]
         for key in expired_keys:
             del self._data[key]
 
         self._last_cleanup = now
 
-    def get(self, key: str) -> Optional[dict]:
+    def get(self, key: str) -> dict | None:
         """Get rate limit data for key."""
         self._cleanup()
         data = self._data.get(key)
@@ -121,7 +120,7 @@ class RedisStorage:
         """Generate prefixed key."""
         return f"{self._prefix}{key}"
 
-    def get(self, key: str) -> Optional[dict]:
+    def get(self, key: str) -> dict | None:
         """Get rate limit data for key."""
         import json
 
@@ -152,7 +151,7 @@ class RateLimiter:
     def __init__(self, app: Quart = None):
         self.app = app
         self._storage = None
-        self._default_limits: list[Tuple[int, int]] = []  # (requests, seconds)
+        self._default_limits: list[tuple[int, int]] = []  # (requests, seconds)
         self._enabled = True
 
         if app is not None:
@@ -176,9 +175,7 @@ class RateLimiter:
                 self._storage = RedisStorage(redis_client)
                 app.logger.info("Rate limiter using Redis storage")
             except Exception as e:
-                app.logger.warning(
-                    f"Redis unavailable for rate limiting, using memory: {e}"
-                )
+                app.logger.warning(f"Redis unavailable for rate limiting, using memory: {e}")
                 self._storage = InMemoryStorage()
         else:
             self._storage = InMemoryStorage()
@@ -196,18 +193,20 @@ class RateLimiter:
         # Register error handler
         @app.errorhandler(RateLimitExceeded)
         async def handle_rate_limit_exceeded(error):
-            response = jsonify({
-                "error": "rate_limit_exceeded",
-                "message": str(error),
-                "retry_after": error.retry_after,
-            })
+            response = jsonify(
+                {
+                    "error": "rate_limit_exceeded",
+                    "message": str(error),
+                    "retry_after": error.retry_after,
+                }
+            )
             response.status_code = 429
             response.headers["Retry-After"] = str(error.retry_after)
             response.headers["X-RateLimit-Limit"] = str(error.limit)
             response.headers["X-RateLimit-Remaining"] = "0"
             return response
 
-    def _parse_limit_string(self, limit_str: str) -> list[Tuple[int, int]]:
+    def _parse_limit_string(self, limit_str: str) -> list[tuple[int, int]]:
         """Parse limit string like '100/minute' or '10/second;100/minute'."""
         limits = []
         time_units = {
@@ -253,7 +252,7 @@ class RateLimiter:
 
     async def check_rate_limit(
         self,
-        limits: Optional[list[Tuple[int, int]]] = None,
+        limits: list[tuple[int, int]] | None = None,
         key_prefix: str = "",
     ) -> RateLimitInfo:
         """Check rate limit for current request.
@@ -269,9 +268,7 @@ class RateLimiter:
             RateLimitExceeded: If rate limit is exceeded
         """
         if not self._enabled:
-            return RateLimitInfo(
-                limit=0, remaining=0, reset_at=datetime.utcnow()
-            )
+            return RateLimitInfo(limit=0, remaining=0, reset_at=datetime.utcnow())
 
         limits = limits or self._default_limits
         identifier = await self._get_identifier()
@@ -279,14 +276,10 @@ class RateLimiter:
 
         # Check each limit tier
         for max_requests, window_seconds in limits:
-            key_str = (
-                f"{key_prefix}:{identifier}:{endpoint_key}:{window_seconds}"
-            )
+            key_str = f"{key_prefix}:{identifier}:{endpoint_key}:{window_seconds}"
             key = hashlib.sha256(key_str.encode()).hexdigest()[:32]
 
-            current_count = await asyncio.to_thread(
-                self._storage.incr, key, window_seconds
-            )
+            current_count = await asyncio.to_thread(self._storage.incr, key, window_seconds)
 
             if current_count > max_requests:
                 # Get remaining time in window
@@ -305,18 +298,12 @@ class RateLimiter:
 
         # Return info for the primary (first) limit
         max_requests, window_seconds = limits[0]
-        key_str = (
-            f"{key_prefix}:{identifier}:{endpoint_key}:{window_seconds}"
-        )
+        key_str = f"{key_prefix}:{identifier}:{endpoint_key}:{window_seconds}"
         key = hashlib.sha256(key_str.encode()).hexdigest()[:32]
 
         data = await asyncio.to_thread(self._storage.get, key)
         current_count = data.get("count", 0) if data else 0
-        expires_at = (
-            data.get("expires_at")
-            if data
-            else time.time() + window_seconds
-        )
+        expires_at = data.get("expires_at") if data else time.time() + window_seconds
         reset_at = datetime.fromtimestamp(expires_at)
 
         return RateLimitInfo(
@@ -356,14 +343,14 @@ def rate_limit(
             limiter = get_rate_limiter()
             if not limiter:
                 result = func(*args, **kwargs)
-                if hasattr(result, '__await__'):
+                if hasattr(result, "__await__"):
                     return await result
                 return result
 
             # Check exemption
             if exempt_when and exempt_when():
                 result = func(*args, **kwargs)
-                if hasattr(result, '__await__'):
+                if hasattr(result, "__await__"):
                     return await result
                 return result
 
@@ -378,13 +365,11 @@ def rate_limit(
                 key_prefix = key_func()
 
             # Check rate limit
-            info = await limiter.check_rate_limit(
-                limits=limits, key_prefix=key_prefix
-            )
+            info = await limiter.check_rate_limit(limits=limits, key_prefix=key_prefix)
 
             # Execute function
             response = func(*args, **kwargs)
-            if hasattr(response, '__await__'):
+            if hasattr(response, "__await__"):
                 response = await response
 
             # Add rate limit headers to response
@@ -447,7 +432,7 @@ def exempt_admin() -> bool:
     return False
 
 
-def get_rate_limiter() -> Optional[RateLimiter]:
+def get_rate_limiter() -> RateLimiter | None:
     """Get the rate limiter instance from current app."""
     try:
         if current_app and hasattr(current_app, "extensions"):
@@ -460,3 +445,96 @@ def get_rate_limiter() -> Optional[RateLimiter]:
 def init_rate_limiter(app: Quart) -> RateLimiter:
     """Initialize and return rate limiter for app."""
     return RateLimiter(app)
+
+
+# ---------------------------------------------------------------------------
+# Global rate-limit floor (regression: security audit 2026-09-22 -- MEDIUM)
+# ---------------------------------------------------------------------------
+#
+# Only 6 of 106 input endpoints previously carried an explicit @rate_limit
+# decorator, leaving the rest completely unbounded. install_global_rate_limiting
+# adds a floor applied to EVERY /api/ route: a default limit keyed
+# per-authenticated-user (else per-IP, via RateLimiter._get_identifier -- the
+# same identifier logic used everywhere else in this module), and a tighter
+# limit on the unauthenticated, auth-sensitive entry points that are the
+# highest-value brute-force targets. Existing per-route @rate_limit decorators
+# keep applying ON TOP of this floor -- it is a floor, never a replacement.
+
+_GLOBAL_EXEMPT_PATH_PREFIXES: tuple[str, ...] = ("/health", "/ready")
+_GLOBAL_EXEMPT_PATHS: frozenset[str] = frozenset({"/api/v1/openapi.json", "/api/v1/openapi.yaml"})
+# (method, path) pairs that get the strict, auth-sensitive limit instead of
+# the global default -- unauthenticated brute-force entry points.
+_STRICT_AUTH_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/agents/enroll"),
+        ("POST", "/api/v1/agents/refresh"),
+    }
+)
+
+
+def _global_rate_limit_applies(path: str) -> bool:
+    """Whether the global floor applies to this path.
+
+    Scoped to ``/api/`` routes only (per spec); health/readiness aliases and
+    the OpenAPI spec endpoints are exempt even if nested under ``/api/``.
+    """
+    if not path.startswith("/api/"):
+        return False
+    if path in _GLOBAL_EXEMPT_PATHS:
+        return False
+    return not any(path.startswith(prefix) for prefix in _GLOBAL_EXEMPT_PATH_PREFIXES)
+
+
+def install_global_rate_limiting(app: Quart) -> None:
+    """Install the global ``/api/`` rate-limit floor as a ``before_request`` hook.
+
+    Call once, after :func:`init_rate_limiter` has attached a ``RateLimiter``
+    to ``app.extensions``. Fails OPEN: any exception from the limiter backend
+    (storage down, misconfigured Redis, etc.) other than ``RateLimitExceeded``
+    itself is logged and the request is allowed through -- a limiter outage
+    must never turn into a 500 for every request.
+    """
+
+    @app.before_request
+    async def _global_rate_limit_gate():
+        if not app.config.get("RATE_LIMIT_ENABLED", True):
+            return None
+
+        path = request.path
+        if not _global_rate_limit_applies(path):
+            return None
+
+        limiter = get_rate_limiter()
+        if limiter is None:
+            return None
+
+        is_strict = (request.method, path) in _STRICT_AUTH_ROUTES
+        limit_str = (
+            app.config.get("RATE_LIMIT_AUTH_SENSITIVE", "10/minute")
+            if is_strict
+            else app.config.get("RATE_LIMIT_GLOBAL_DEFAULT", "120/minute")
+        )
+        limits = limiter._parse_limit_string(limit_str)
+        key_prefix = "global-strict" if is_strict else "global"
+
+        try:
+            await limiter.check_rate_limit(limits=limits, key_prefix=key_prefix)
+        except RateLimitExceeded as exc:
+            response = jsonify(
+                {
+                    "error": "rate_limit_exceeded",
+                    "message": str(exc),
+                    "retry_after": exc.retry_after,
+                }
+            )
+            response.status_code = 429
+            response.headers["Retry-After"] = str(exc.retry_after)
+            return response
+        except Exception as exc:  # noqa: BLE001 -- fail-open by design, see docstring
+            app.logger.warning(
+                "Global rate limiter backend failed; allowing request through: %s", exc
+            )
+            return None
+
+        return None

@@ -1,17 +1,16 @@
-"""
-Worker enrollment with API manager.
+"""Worker enrollment with API manager.
 
 Registers the worker with the central api-manager on startup.
 """
 
 import asyncio
-import structlog
+
 import httpx
-from typing import Optional
+from penguintechinc_utils import get_logger
 
 from worker.config import WorkerConfig
 
-logger = structlog.get_logger()
+logger = get_logger(__name__)
 
 
 class EnrollmentManager:
@@ -20,11 +19,10 @@ class EnrollmentManager:
     def __init__(self, config: WorkerConfig):
         self.config = config
         self.enrolled = False
-        self.session_token: Optional[str] = None
+        self.session_token: str | None = None
 
     async def enroll(self) -> bool:
-        """
-        Enroll worker with api-manager.
+        """Enroll worker with api-manager.
 
         Returns:
             True if enrollment successful, False otherwise.
@@ -67,7 +65,9 @@ class EnrollmentManager:
                     logger.info(
                         "worker_enrolled",
                         worker_id=self.config.worker_id,
-                        session_token=self.session_token[:16] + "..." if self.session_token else None,
+                        session_token=self.session_token[:16] + "..."
+                        if self.session_token
+                        else None,
                     )
                     return True
                 else:
@@ -89,8 +89,7 @@ class EnrollmentManager:
             return False
 
     async def enroll_with_retry(self) -> bool:
-        """
-        Attempt enrollment with exponential backoff.
+        """Attempt enrollment with exponential backoff.
 
         Returns:
             True if eventually enrolled, False if max retries exceeded.

@@ -26,6 +26,11 @@ log = logging.getLogger(__name__)
 
 # Azure SDK imports with graceful handling
 try:
+    from azure.core.exceptions import (
+        AzureError,
+        ClientAuthenticationError,
+        ResourceNotFoundError,
+    )
     from azure.identity import (
         ClientSecretCredential,
         DefaultAzureCredential,
@@ -35,26 +40,28 @@ try:
     from azure.mgmt.compute.models import (
         DiskCreateOptionTypes,
         HardwareProfile,
+        ImageReference,
         LinuxConfiguration,
         ManagedDiskParameters,
         NetworkInterfaceReference,
         NetworkProfile,
-        OSProfile,
         OSDisk,
+        OSProfile,
         SshConfiguration,
         SshPublicKey,
         StorageAccountTypes,
         StorageProfile,
         VirtualMachine,
-        VirtualMachineImageReference,
     )
     from azure.mgmt.network import NetworkManagementClient
-    from azure.mgmt.resource import ResourceManagementClient
-    from azure.core.exceptions import (
-        AzureError,
-        ClientAuthenticationError,
-        ResourceNotFoundError,
-    )
+
+    # azure-mgmt-resource >=25 turned ``azure.mgmt.resource`` into a pure
+    # namespace package; ResourceManagementClient now lives one level down in
+    # ``.resources``. Importing it from the old top-level path raises
+    # ImportError("unknown location"), which this block would swallow into
+    # AZURE_AVAILABLE=False.
+    from azure.mgmt.resource.resources import ResourceManagementClient
+
     AZURE_AVAILABLE = True
 except ImportError:
     AZURE_AVAILABLE = False
@@ -163,9 +170,7 @@ class AzureCloud(BaseCloud):
                 )
             elif self.client_id:
                 log.info("Authenticating with Azure using managed identity")
-                self._credential = ManagedIdentityCredential(
-                    client_id=self.client_id
-                )
+                self._credential = ManagedIdentityCredential(client_id=self.client_id)
             else:
                 log.info("Authenticating with Azure using default credentials")
                 self._credential = DefaultAzureCredential()
@@ -243,9 +248,7 @@ class AzureCloud(BaseCloud):
         # Check provisioning state first
         if provisioning_state:
             if provisioning_state in ("Creating", "Updating", "Deleting"):
-                return AZURE_PROVISION_STATE_MAP.get(
-                    provisioning_state, MachineState.PENDING
-                )
+                return AZURE_PROVISION_STATE_MAP.get(provisioning_state, MachineState.PENDING)
             if provisioning_state in ("Failed", "Canceled"):
                 return MachineState.ERROR
 
@@ -414,18 +417,13 @@ class AzureCloud(BaseCloud):
                 if filters:
                     # Name prefix filter
                     if "name_prefix" in filters:
-                        if not vm.name or not vm.name.startswith(
-                            filters["name_prefix"]
-                        ):
+                        if not vm.name or not vm.name.startswith(filters["name_prefix"]):
                             continue
 
                     # Tag filter
                     if "tags" in filters and filters["tags"]:
                         vm_tags = vm.tags or {}
-                        if not all(
-                            vm_tags.get(k) == v
-                            for k, v in filters["tags"].items()
-                        ):
+                        if not all(vm_tags.get(k) == v for k, v in filters["tags"].items()):
                             continue
 
                 machines.append(self._vm_to_machine(vm))
@@ -547,9 +545,9 @@ class AzureCloud(BaseCloud):
 
             # Add cloud-init custom data
             if spec.cloud_init:
-                os_profile.custom_data = base64.b64encode(
-                    spec.cloud_init.encode("utf-8")
-                ).decode("utf-8")
+                os_profile.custom_data = base64.b64encode(spec.cloud_init.encode("utf-8")).decode(
+                    "utf-8"
+                )
 
             # Prepare storage profile
             storage_profile = StorageProfile(
@@ -619,7 +617,7 @@ class AzureCloud(BaseCloud):
         except Exception as e:
             raise CloudError(f"Unexpected error creating Azure VM: {e}")
 
-    def _parse_image_reference(self, image: str) -> VirtualMachineImageReference:
+    def _parse_image_reference(self, image: str) -> ImageReference:
         """Parse image string to Azure image reference.
 
         Supports formats:
@@ -631,7 +629,7 @@ class AzureCloud(BaseCloud):
             image: Image reference string
 
         Returns:
-            VirtualMachineImageReference object
+            ImageReference object
         """
         # Common image aliases
         IMAGE_ALIASES: dict[str, tuple[str, str, str, str]] = {
@@ -644,14 +642,24 @@ class AzureCloud(BaseCloud):
             "rhel-9": ("RedHat", "RHEL", "9-lvm", "latest"),
             "rhel-8": ("RedHat", "RHEL", "8-lvm", "latest"),
             "centos-7": ("OpenLogic", "CentOS", "7.9", "latest"),
-            "windows-2022": ("MicrosoftWindowsServer", "WindowsServer", "2022-Datacenter", "latest"),
-            "windows-2019": ("MicrosoftWindowsServer", "WindowsServer", "2019-Datacenter", "latest"),
+            "windows-2022": (
+                "MicrosoftWindowsServer",
+                "WindowsServer",
+                "2022-Datacenter",
+                "latest",
+            ),
+            "windows-2019": (
+                "MicrosoftWindowsServer",
+                "WindowsServer",
+                "2019-Datacenter",
+                "latest",
+            ),
         }
 
         # Check for alias
         if image.lower() in IMAGE_ALIASES:
             publisher, offer, sku, version = IMAGE_ALIASES[image.lower()]
-            return VirtualMachineImageReference(
+            return ImageReference(
                 publisher=publisher,
                 offer=offer,
                 sku=sku,
@@ -660,12 +668,12 @@ class AzureCloud(BaseCloud):
 
         # Check for full resource ID
         if image.startswith("/"):
-            return VirtualMachineImageReference(id=image)
+            return ImageReference(id=image)
 
         # Parse publisher/offer/sku[/version] format
         parts = image.split("/")
         if len(parts) >= 3:
-            return VirtualMachineImageReference(
+            return ImageReference(
                 publisher=parts[0],
                 offer=parts[1],
                 sku=parts[2],
@@ -673,7 +681,7 @@ class AzureCloud(BaseCloud):
             )
 
         # Default: treat as URN or ID
-        return VirtualMachineImageReference(id=image)
+        return ImageReference(id=image)
 
     def _create_network_interface(
         self,
@@ -821,9 +829,7 @@ class AzureCloud(BaseCloud):
             disk_names: list[str] = []
 
             if vm.network_profile and vm.network_profile.network_interfaces:
-                nic_ids = [
-                    nic.id for nic in vm.network_profile.network_interfaces if nic.id
-                ]
+                nic_ids = [nic.id for nic in vm.network_profile.network_interfaces if nic.id]
 
             if vm.storage_profile and vm.storage_profile.os_disk:
                 if vm.storage_profile.os_disk.name:
@@ -1038,24 +1044,28 @@ class AzureCloud(BaseCloud):
                         offer=offer.name,
                     )
                     for sku in skus:
-                        images.append({
-                            "id": f"{publisher}/{offer.name}/{sku.name}",
-                            "name": f"{offer.name} {sku.name}",
-                            "publisher": publisher,
-                            "offer": offer.name,
-                            "sku": sku.name,
-                        })
+                        images.append(
+                            {
+                                "id": f"{publisher}/{offer.name}/{sku.name}",
+                                "name": f"{offer.name} {sku.name}",
+                                "publisher": publisher,
+                                "offer": offer.name,
+                                "sku": sku.name,
+                            }
+                        )
             else:
                 # Return common image aliases
                 for alias, (pub, offer, sku, _) in self._parse_image_reference.__code__.co_consts:
                     if isinstance(alias, str) and isinstance(pub, str):
-                        images.append({
-                            "id": alias,
-                            "name": alias,
-                            "publisher": pub,
-                            "offer": offer,
-                            "sku": sku,
-                        })
+                        images.append(
+                            {
+                                "id": alias,
+                                "name": alias,
+                                "publisher": pub,
+                                "offer": offer,
+                                "sku": sku,
+                            }
+                        )
 
         except AzureError as e:
             log.warning(f"Failed to list Azure images: {e}")
@@ -1108,15 +1118,17 @@ class AzureCloud(BaseCloud):
                     if not size.name or family_filter.upper() not in size.name.upper():
                         continue
 
-                sizes.append({
-                    "id": size.name,
-                    "name": size.name,
-                    "vcpus": size.number_of_cores,
-                    "memory_mb": size.memory_in_mb,
-                    "os_disk_size_mb": size.os_disk_size_in_mb,
-                    "resource_disk_size_mb": size.resource_disk_size_in_mb,
-                    "max_data_disk_count": size.max_data_disk_count,
-                })
+                sizes.append(
+                    {
+                        "id": size.name,
+                        "name": size.name,
+                        "vcpus": size.number_of_cores,
+                        "memory_mb": size.memory_in_mb,
+                        "os_disk_size_mb": size.os_disk_size_in_mb,
+                        "resource_disk_size_mb": size.resource_disk_size_in_mb,
+                        "max_data_disk_count": size.max_data_disk_count,
+                    }
+                )
 
         except AzureError as e:
             log.warning(f"Failed to list Azure VM sizes: {e}")
@@ -1141,16 +1153,18 @@ class AzureCloud(BaseCloud):
 
             for loc in locations:
                 if loc.metadata and loc.metadata.region_type == "Physical":
-                    regions.append({
-                        "id": loc.name,
-                        "name": loc.display_name,
-                        "geography": loc.metadata.geography if loc.metadata else "",
-                        "paired_region": (
-                            loc.metadata.paired_region[0].name
-                            if loc.metadata and loc.metadata.paired_region
-                            else ""
-                        ),
-                    })
+                    regions.append(
+                        {
+                            "id": loc.name,
+                            "name": loc.display_name,
+                            "geography": loc.metadata.geography if loc.metadata else "",
+                            "paired_region": (
+                                loc.metadata.paired_region[0].name
+                                if loc.metadata and loc.metadata.paired_region
+                                else ""
+                            ),
+                        }
+                    )
 
         except AzureError as e:
             log.warning(f"Failed to list Azure regions: {e}")

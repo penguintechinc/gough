@@ -8,7 +8,6 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Tuple
 
 import httpx
 
@@ -19,6 +18,7 @@ log = logging.getLogger(__name__)
 
 class EnrollmentError(Exception):
     """Raised when agent enrollment fails."""
+
     pass
 
 
@@ -32,7 +32,7 @@ class AgentEnrollment:
             config: Agent configuration
         """
         self.config = config
-        self._http_client: Optional[httpx.Client] = None
+        self._http_client: httpx.Client | None = None
 
     @property
     def http_client(self) -> httpx.Client:
@@ -64,7 +64,7 @@ class AgentEnrollment:
                 and tokens.get("refresh_token")
                 and tokens.get("agent_id")
             )
-        except (json.JSONDecodeError, IOError):
+        except (OSError, json.JSONDecodeError):
             return False
 
     def load_tokens(self) -> bool:
@@ -89,7 +89,7 @@ class AgentEnrollment:
             log.info(f"Loaded tokens for agent {self.config.agent_id}")
             return True
 
-        except (json.JSONDecodeError, IOError) as e:
+        except (OSError, json.JSONDecodeError) as e:
             log.error(f"Failed to load tokens: {e}")
             return False
 
@@ -114,7 +114,7 @@ class AgentEnrollment:
 
         log.info(f"Saved tokens to {token_path}")
 
-    def enroll(self) -> Tuple[str, str, str]:
+    def enroll(self) -> tuple[str, str, str]:
         """Enroll agent with management server.
 
         Uses enrollment key for initial authentication, receives
@@ -129,10 +129,7 @@ class AgentEnrollment:
         if not self.config.enrollment_key:
             raise EnrollmentError("No enrollment key configured")
 
-        log.info(
-            f"Enrolling agent {self.config.hostname} with "
-            f"{self.config.management_server_url}"
-        )
+        log.info(f"Enrolling agent {self.config.hostname} with {self.config.management_server_url}")
 
         try:
             response = self.http_client.post(
@@ -191,7 +188,7 @@ class AgentEnrollment:
         except httpx.RequestError as e:
             raise EnrollmentError(f"Network error during enrollment: {e}")
 
-    def refresh_tokens(self) -> Tuple[str, str]:
+    def refresh_tokens(self) -> tuple[str, str]:
         """Refresh JWT tokens.
 
         Uses refresh token to obtain new access and refresh tokens.
@@ -241,7 +238,7 @@ class AgentEnrollment:
         except httpx.RequestError as e:
             raise EnrollmentError(f"Network error during token refresh: {e}")
 
-    def _get_primary_ip(self) -> Optional[str]:
+    def _get_primary_ip(self) -> str | None:
         """Get primary IP address of this host."""
         import socket
 

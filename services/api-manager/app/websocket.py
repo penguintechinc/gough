@@ -17,11 +17,12 @@ import struct
 import subprocess
 import termios
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from quart import Quart, websocket
 
 from .audit import get_audit_logger
+from .db.run_db import run_db
 from .models import get_db
 
 log = logging.getLogger(__name__)
@@ -33,7 +34,8 @@ def init_websocket(app: Quart) -> None:
     Args:
         app: Quart application instance
     """
-    @app.websocket('/ws/shell')
+
+    @app.websocket("/ws/shell")
     async def shell_websocket():
         """Handle shell WebSocket connections."""
         session_id = websocket.args.get("session_id")
@@ -43,28 +45,28 @@ def init_websocket(app: Quart) -> None:
             await websocket.close(1008, "No session_id provided")
             return
 
-        # Validate session exists in database
+        # Validate session exists in database.
+        # Regression: gh-22. Off the event loop via run_db() instead of
+        # blocking the WebSocket coroutine inline (this service is
+        # single-process/single-loop, gRPC included).
         db = get_db()
-        session = db(
-            db.shell_sessions.session_id == session_id
-        ).select().first()
+
+        def _fetch_session() -> Any:
+            return db(db.shell_sessions.session_id == session_id).select().first()
+
+        session = await run_db(_fetch_session)
 
         if not session:
-            log.warning(
-                f"Connection rejected: Invalid session_id {session_id}"
-            )
+            log.warning(f"Connection rejected: Invalid session_id {session_id}")
             await websocket.close(1008, "Invalid session_id")
             return
 
         # Check if session already ended
         if session.ended_at:
-            log.warning(
-                f"Connection rejected: Session {session_id} already ended"
+            log.warning(f"Connection rejected: Session {session_id} already ended")
+            await websocket.send(
+                json.dumps({"type": "error", "message": "Session already terminated"})
             )
-            await websocket.send(json.dumps({
-                "type": "error",
-                "message": "Session already terminated"
-            }))
             await websocket.close(1000)
             return
 
@@ -80,11 +82,11 @@ def init_websocket(app: Quart) -> None:
             await manager.start(command=command, rows=rows, cols=cols)
 
             # Send connected message
-            await websocket.send(json.dumps({
-                "type": "connected",
-                "session_id": session_id,
-                "message": "Shell ready"
-            }))
+            await websocket.send(
+                json.dumps(
+                    {"type": "connected", "session_id": session_id, "message": "Shell ready"}
+                )
+            )
 
             # Handle messages
             try:
@@ -103,42 +105,43 @@ def init_websocket(app: Quart) -> None:
                 # Cleanup
                 await manager.cleanup()
 
-                # Update session in database
-                session = (
-                    db(db.shell_sessions.session_id == session_id)
-                    .select()
-                    .first()
-                )
+                # Regression: gh-22. Session refetch + conditional
+                # update+commit + audit log is one logical "session
+                # teardown" unit of work -- stays in a single run_db()
+                # closure per the house rule (see app/db/run_db.py).
+                def _finish_session() -> None:
+                    sess = db(db.shell_sessions.session_id == session_id).select().first()
 
-                if session and not session.ended_at:
-                    # Calculate duration
-                    duration_seconds = None
-                    if session.started_at:
-                        duration_seconds = int(
-                            (datetime.utcnow() - session.started_at).total_seconds()
+                    if sess and not sess.ended_at:
+                        # Calculate duration
+                        duration_seconds = None
+                        if sess.started_at:
+                            duration_seconds = int(
+                                (datetime.utcnow() - sess.started_at).total_seconds()
+                            )
+
+                        # Update session
+                        db(db.shell_sessions.session_id == session_id).update(
+                            ended_at=datetime.utcnow()
                         )
+                        db.commit()
 
-                    # Update session
-                    db(db.shell_sessions.session_id == session_id).update(
-                        ended_at=datetime.utcnow()
-                    )
-                    db.commit()
+                        # Audit log
+                        audit_logger = get_audit_logger()
+                        if audit_logger:
+                            audit_logger.log_shell_session_terminate(
+                                session_id=session_id,
+                                reason="client_disconnect",
+                                duration_seconds=duration_seconds,
+                            )
 
-                    # Audit log
-                    audit_logger = get_audit_logger()
-                    if audit_logger:
-                        audit_logger.log_shell_session_terminate(
-                            session_id=session_id,
-                            reason="client_disconnect",
-                            duration_seconds=duration_seconds,
-                        )
+                await run_db(_finish_session)
 
         except Exception as e:
             log.exception(f"Error starting shell session: {e}")
-            await websocket.send(json.dumps({
-                "type": "error",
-                "message": f"Failed to start shell: {e}"
-            }))
+            await websocket.send(
+                json.dumps({"type": "error", "message": f"Failed to start shell: {e}"})
+            )
             await websocket.close(1011)
 
     log.info("Quart WebSocket initialized for shell sessions")
@@ -178,10 +181,10 @@ class ShellSessionManager:
             session_id: Unique session identifier
         """
         self.session_id = session_id
-        self.master_fd: Optional[int] = None
-        self.slave_fd: Optional[int] = None
-        self.process: Optional[subprocess.Popen] = None
-        self.reader_task: Optional[asyncio.Task] = None
+        self.master_fd: int | None = None
+        self.slave_fd: int | None = None
+        self.process: subprocess.Popen | None = None
+        self.reader_task: asyncio.Task | None = None
         self.running = False
 
     async def start(
@@ -219,10 +222,7 @@ class ShellSessionManager:
         # Start reader task
         self.reader_task = asyncio.create_task(self._read_output())
 
-        log.info(
-            f"Shell session {self.session_id} started with PID "
-            f"{self.process.pid}"
-        )
+        log.info(f"Shell session {self.session_id} started with PID {self.process.pid}")
 
     async def _read_output(self) -> None:
         """Read output from PTY and send via WebSocket.
@@ -247,10 +247,11 @@ class ShellSessionManager:
                             break
 
                         # Send output via WebSocket
-                        await websocket.send(json.dumps({
-                            "type": "output",
-                            "data": output.decode("utf-8", errors="replace")
-                        }))
+                        await websocket.send(
+                            json.dumps(
+                                {"type": "output", "data": output.decode("utf-8", errors="replace")}
+                            )
+                        )
 
                     except OSError as e:
                         log.warning(f"Error reading PTY output: {e}")
@@ -264,10 +265,9 @@ class ShellSessionManager:
 
         # Notify disconnect
         try:
-            await websocket.send(json.dumps({
-                "type": "disconnect_message",
-                "reason": "Process terminated"
-            }))
+            await websocket.send(
+                json.dumps({"type": "disconnect_message", "reason": "Process terminated"})
+            )
         except Exception:
             pass  # Connection may already be closed
 
@@ -298,9 +298,8 @@ class ShellSessionManager:
                 # Set window size using TIOCSWINSZ ioctl
                 winsize = struct.pack("HHHH", rows, cols, 0, 0)
                 import fcntl
-                await asyncio.to_thread(
-                    fcntl.ioctl, self.master_fd, termios.TIOCSWINSZ, winsize
-                )
+
+                await asyncio.to_thread(fcntl.ioctl, self.master_fd, termios.TIOCSWINSZ, winsize)
             except Exception as e:
                 log.error(f"Error resizing PTY: {e}")
 

@@ -9,11 +9,13 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime
+from typing import Any
 
-from quart import Blueprint, g, jsonify, request
+from quart import Blueprint, jsonify, request
 
-from ..middleware import auth_required, get_current_user, user_has_role
 from ..audit import get_audit_logger
+from ..db.run_db import run_db
+from ..middleware import auth_required, get_current_user, user_has_role
 from ..models import get_db
 
 log = logging.getLogger(__name__)
@@ -45,8 +47,7 @@ def check_shell_access(
 
     # Check user roles
     user_roles = db(
-        (db.auth_user_roles.user_id == user_id) & (
-            db.auth_role.id == db.auth_user_roles.role_id)
+        (db.auth_user_roles.user_id == user_id) & (db.auth_role.id == db.auth_user_roles.role_id)
     ).select(db.auth_role.name)
 
     role_names = {r.name for r in user_roles}
@@ -56,28 +57,24 @@ def check_shell_access(
 
     # Check team-based access
     # Find teams user belongs to
-    team_memberships = db(
-        (db.team_members.user_id == user_id)
-    ).select(db.team_members.team_id)
+    team_memberships = db(db.team_members.user_id == user_id).select(db.team_members.team_id)
 
     team_ids = [tm.team_id for tm in team_memberships]
 
     if not team_ids:
-        return (
-            False,
-            "User not member of any team with access to this resource"
-        )
+        return (False, "User not member of any team with access to this resource")
 
     # Check if any team has shell permission for this resource
     assignments = db(
-        (db.resource_assignments.team_id.belongs(team_ids)) & (
-            db.resource_assignments.resource_type == resource_type) & (
-            db.resource_assignments.resource_id == resource_id)
+        (db.resource_assignments.team_id.belongs(team_ids))
+        & (db.resource_assignments.resource_type == resource_type)
+        & (db.resource_assignments.resource_id == resource_id)
     ).select()
 
     for assignment in assignments:
         # Parse permissions JSON
         import json
+
         try:
             permissions = json.loads(assignment.permissions)
             if isinstance(permissions, list) and "shell" in permissions:
@@ -129,18 +126,16 @@ async def create_session():
     valid_session_types = ["ssh", "kubectl", "docker", "cloud_cli"]
     if session_type not in valid_session_types:
         valid_types_str = ", ".join(valid_session_types)
-        return jsonify({
-            "error": f"Invalid session_type. Must be one of: {valid_types_str}"
-        }), 400
+        return jsonify({"error": f"Invalid session_type. Must be one of: {valid_types_str}"}), 400
 
     current_user = get_current_user()
 
-    # Check permissions
-    has_access, error_msg = check_shell_access(
-        current_user["id"],
-        resource_type,
-        resource_id
-    )
+    # Check permissions. Regression: gh-22. Off the event loop via
+    # run_db() instead of blocking the request coroutine inline.
+    def _check_access() -> tuple[bool, str | None]:
+        return check_shell_access(current_user["id"], resource_type, resource_id)
+
+    has_access, error_msg = await run_db(_check_access)
 
     if not has_access:
         log.warning(
@@ -151,74 +146,88 @@ async def create_session():
 
     db = get_db()
 
-    # Find appropriate access agent for this resource
+    # Find appropriate access agent for this resource. Regression: gh-22.
     # This is a simplified version - real implementation would need
     # to match agents based on resource location, network, etc.
-    agent = db(
-        (db.access_agents.status == "active")
-    ).select(orderby=db.access_agents.last_heartbeat).first()
+    def _fetch_agent() -> Any:
+        return (
+            db(db.access_agents.status == "active")
+            .select(orderby=db.access_agents.last_heartbeat)
+            .first()
+        )
+
+    agent = await run_db(_fetch_agent)
 
     if not agent:
-        return jsonify({
-            "error": "No active access agents available for this resource"
-        }), 404
+        return jsonify({"error": "No active access agents available for this resource"}), 404
 
-    try:
-        # Generate unique session ID
-        session_id = str(uuid.uuid4())
+    # Generate unique session ID
+    session_id = str(uuid.uuid4())
 
-        # Get client IP
-        client_ip = (
-            request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            or request.headers.get("X-Real-IP")
-            or request.remote_addr
-        )
+    # Get client IP
+    client_ip = (
+        request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        or request.headers.get("X-Real-IP")
+        or request.remote_addr
+    )
 
-        # Create session record
-        db.shell_sessions.insert(
-            session_id=session_id,
-            user_id=current_user["id"],
-            resource_type=resource_type,
-            resource_id=resource_id,
-            agent_id=agent.id,
-            session_type=session_type,
-            client_ip=client_ip,
-            started_at=datetime.utcnow(),
-        )
-
-        db.commit()
-
-        # Audit log
-        audit_logger = get_audit_logger()
-        if audit_logger:
-            audit_logger.log_shell_session_create(
+    # Regression: gh-22. Insert + commit + audit log is one unit of work --
+    # stays in one run_db() closure per the house rule (see
+    # app/db/run_db.py), with a single rollback point inside the closure
+    # (never split a transaction across a thread hop).
+    def _create_session() -> tuple[bool, Any]:
+        try:
+            # Create session record
+            db.shell_sessions.insert(
                 session_id=session_id,
-                target_host=f"{resource_type}/{resource_id}",
-                target_user=current_user["email"],
-                details={
-                    "session_type": session_type,
-                    "agent_id": agent.agent_id,
-                    "client_ip": client_ip,
-                },
+                user_id=current_user["id"],
+                resource_type=resource_type,
+                resource_id=resource_id,
+                agent_id=agent.id,
+                session_type=session_type,
+                client_ip=client_ip,
+                started_at=datetime.utcnow(),
             )
 
-        # Generate WebSocket URL
-        # In production, this would be the actual WebSocket endpoint
-        # with proper protocol (wss://) and hostname
-        websocket_url = f"wss://gough.local/ws/shell/{session_id}"
+            db.commit()
 
-        return jsonify({
+            # Audit log
+            audit_logger = get_audit_logger()
+            if audit_logger:
+                audit_logger.log_shell_session_create(
+                    session_id=session_id,
+                    target_host=f"{resource_type}/{resource_id}",
+                    target_user=current_user["email"],
+                    details={
+                        "session_type": session_type,
+                        "agent_id": agent.agent_id,
+                        "client_ip": client_ip,
+                    },
+                )
+            return True, None
+        except Exception as e:
+            db.rollback()
+            log.exception(f"Error creating shell session: {e}")
+            return False, e
+
+    ok, err = await run_db(_create_session)
+    if not ok:
+        return jsonify({"error": str(err)}), 500
+
+    # Generate WebSocket URL
+    # In production, this would be the actual WebSocket endpoint
+    # with proper protocol (wss://) and hostname
+    websocket_url = f"wss://gough.local/ws/shell/{session_id}"
+
+    return jsonify(
+        {
             "message": "Shell session created successfully",
             "session_id": session_id,
             "websocket_url": websocket_url,
             "session_type": session_type,
             "agent_id": agent.agent_id,
-        }), 201
-
-    except Exception as e:
-        db.rollback()
-        log.exception(f"Error creating shell session: {e}")
-        return jsonify({"error": str(e)}), 500
+        }
+    ), 201
 
 
 @shell_bp.route("/sessions", methods=["GET"])
@@ -232,11 +241,20 @@ async def list_sessions():
     db = get_db()
     current_user = get_current_user()
 
-    # Get user's active sessions (not ended)
-    sessions = db(
-        (db.shell_sessions.user_id == current_user["id"]) & (
-            db.shell_sessions.ended_at is None)
-    ).select(orderby=~db.shell_sessions.started_at).as_list()
+    # Get user's active sessions (not ended). Regression: gh-22 -- now off
+    # the event loop via run_db() instead of blocking the request
+    # coroutine inline.
+    def _fetch() -> Any:
+        return (
+            db(
+                (db.shell_sessions.user_id == current_user["id"])
+                & (db.shell_sessions.ended_at is None)
+            )
+            .select(orderby=~db.shell_sessions.started_at)
+            .as_list()
+        )
+
+    sessions = await run_db(_fetch)
 
     sessions_data = []
     for session in sessions:
@@ -246,29 +264,27 @@ async def list_sessions():
         if started:
             if isinstance(started, str):
                 started = datetime.fromisoformat(started)
-            duration_seconds = int(
-                (datetime.utcnow() - started).total_seconds()
-            )
+            duration_seconds = int((datetime.utcnow() - started).total_seconds())
 
-        started_at_str = (
-            started.isoformat()
-            if isinstance(started, datetime)
-            else started
+        started_at_str = started.isoformat() if isinstance(started, datetime) else started
+        sessions_data.append(
+            {
+                "session_id": session["session_id"],
+                "resource_type": session["resource_type"],
+                "resource_id": session["resource_id"],
+                "session_type": session["session_type"],
+                "started_at": started_at_str,
+                "duration_seconds": duration_seconds,
+                "client_ip": session.get("client_ip"),
+            }
         )
-        sessions_data.append({
-            "session_id": session["session_id"],
-            "resource_type": session["resource_type"],
-            "resource_id": session["resource_id"],
-            "session_type": session["session_type"],
-            "started_at": started_at_str,
-            "duration_seconds": duration_seconds,
-            "client_ip": session.get("client_ip"),
-        })
 
-    return jsonify({
-        "sessions": sessions_data,
-        "count": len(sessions_data),
-    }), 200
+    return jsonify(
+        {
+            "sessions": sessions_data,
+            "count": len(sessions_data),
+        }
+    ), 200
 
 
 @shell_bp.route("/sessions/<session_id>", methods=["DELETE"])
@@ -286,8 +302,12 @@ async def terminate_session(session_id: str):
     """
     db = get_db()
 
-    # Find session
-    session = db(db.shell_sessions.session_id == session_id).select().first()
+    # Find session. Regression: gh-22. Off the event loop via run_db()
+    # instead of blocking the request coroutine inline.
+    def _fetch_session() -> Any:
+        return db(db.shell_sessions.session_id == session_id).select().first()
+
+    session = await run_db(_fetch_session)
 
     if not session:
         return jsonify({"error": "Session not found"}), 404
@@ -304,41 +324,48 @@ async def terminate_session(session_id: str):
     if session.ended_at:
         return jsonify({"error": "Session already terminated"}), 400
 
-    try:
-        # Calculate duration
-        duration_seconds = None
-        if session.started_at:
-            duration_seconds = int(
-                (datetime.utcnow() - session.started_at).total_seconds()
-            )
+    # Regression: gh-22. Update + commit + audit log is one unit of work --
+    # stays in one run_db() closure per the house rule (see
+    # app/db/run_db.py), with a single rollback point inside the closure.
+    def _terminate() -> tuple[bool, Any]:
+        try:
+            # Calculate duration
+            duration_seconds = None
+            if session.started_at:
+                duration_seconds = int((datetime.utcnow() - session.started_at).total_seconds())
 
-        # Update session with end time
-        db(db.shell_sessions.session_id == session_id).update(
-            ended_at=datetime.utcnow()
-        )
+            # Update session with end time
+            db(db.shell_sessions.session_id == session_id).update(ended_at=datetime.utcnow())
 
-        db.commit()
+            db.commit()
 
-        # Audit log
-        audit_logger = get_audit_logger()
-        if audit_logger:
-            audit_logger.log_shell_session_terminate(
-                session_id=session_id,
-                reason="user_requested",
-                duration_seconds=duration_seconds,
-                details={
-                    "resource_type": session.resource_type,
-                    "resource_id": session.resource_id,
-                },
-            )
+            # Audit log
+            audit_logger = get_audit_logger()
+            if audit_logger:
+                audit_logger.log_shell_session_terminate(
+                    session_id=session_id,
+                    reason="user_requested",
+                    duration_seconds=duration_seconds,
+                    details={
+                        "resource_type": session.resource_type,
+                        "resource_id": session.resource_id,
+                    },
+                )
 
-        return jsonify({
+            return True, duration_seconds
+        except Exception as e:
+            db.rollback()
+            log.exception(f"Error terminating session {session_id}: {e}")
+            return False, e
+
+    ok, result = await run_db(_terminate)
+    if not ok:
+        return jsonify({"error": str(result)}), 500
+
+    return jsonify(
+        {
             "message": "Session terminated successfully",
             "session_id": session_id,
-            "duration_seconds": duration_seconds,
-        }), 200
-
-    except Exception as e:
-        db.rollback()
-        log.exception(f"Error terminating session {session_id}: {e}")
-        return jsonify({"error": str(e)}), 500
+            "duration_seconds": result,
+        }
+    ), 200

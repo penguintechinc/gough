@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import base64
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
@@ -232,7 +232,7 @@ class AWSCloud(BaseCloud):
             public_ips=public_ips,
             private_ips=private_ips,
             created_at=created_at,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
             tags=tags_dict,
             extra=extra,
         )
@@ -393,9 +393,9 @@ class AWSCloud(BaseCloud):
         # Cloud-init user data
         if spec.cloud_init:
             # User data must be base64 encoded
-            run_kwargs["UserData"] = base64.b64encode(
-                spec.cloud_init.encode("utf-8")
-            ).decode("ascii")
+            run_kwargs["UserData"] = base64.b64encode(spec.cloud_init.encode("utf-8")).decode(
+                "ascii"
+            )
 
         # SSH key pair
         key_name = spec.extra.get("key_name", self.default_key_name)
@@ -411,9 +411,7 @@ class AWSCloud(BaseCloud):
         security_groups: list[str] = spec.extra.get("security_group_ids", [])
         if not security_groups and self.default_security_groups:
             security_groups = [
-                sg.strip()
-                for sg in self.default_security_groups.split(",")
-                if sg.strip()
+                sg.strip() for sg in self.default_security_groups.split(",") if sg.strip()
             ]
         if security_groups:
             run_kwargs["SecurityGroupIds"] = security_groups
@@ -568,9 +566,7 @@ class AWSCloud(BaseCloud):
             if error_code in ("InvalidInstanceID.NotFound", "InvalidInstanceID.Malformed"):
                 raise CloudNotFoundError(f"Instance not found: {machine_id}") from e
             if error_code == "IncorrectInstanceState":
-                raise CloudError(
-                    f"Instance {machine_id} cannot be started in current state"
-                ) from e
+                raise CloudError(f"Instance {machine_id} cannot be started in current state") from e
             raise CloudError(f"Failed to start instance {machine_id}: {error_msg}") from e
         except BotoCoreError as e:
             raise CloudError(f"AWS connection error: {e}") from e
@@ -609,9 +605,7 @@ class AWSCloud(BaseCloud):
             if error_code in ("InvalidInstanceID.NotFound", "InvalidInstanceID.Malformed"):
                 raise CloudNotFoundError(f"Instance not found: {machine_id}") from e
             if error_code == "IncorrectInstanceState":
-                raise CloudError(
-                    f"Instance {machine_id} cannot be stopped in current state"
-                ) from e
+                raise CloudError(f"Instance {machine_id} cannot be stopped in current state") from e
             if error_code == "UnsupportedOperation":
                 raise CloudError(
                     f"Instance {machine_id} is a spot instance and cannot be stopped"
@@ -734,18 +728,20 @@ class AWSCloud(BaseCloud):
 
             for page in paginator.paginate(**describe_kwargs):
                 for image in page.get("Images", []):
-                    images.append({
-                        "id": image.get("ImageId", ""),
-                        "name": image.get("Name", ""),
-                        "description": image.get("Description", ""),
-                        "architecture": image.get("Architecture", ""),
-                        "platform": image.get("PlatformDetails", ""),
-                        "owner_id": image.get("OwnerId", ""),
-                        "creation_date": image.get("CreationDate", ""),
-                        "state": image.get("State", ""),
-                        "root_device_type": image.get("RootDeviceType", ""),
-                        "virtualization_type": image.get("VirtualizationType", ""),
-                    })
+                    images.append(
+                        {
+                            "id": image.get("ImageId", ""),
+                            "name": image.get("Name", ""),
+                            "description": image.get("Description", ""),
+                            "architecture": image.get("Architecture", ""),
+                            "platform": image.get("PlatformDetails", ""),
+                            "owner_id": image.get("OwnerId", ""),
+                            "creation_date": image.get("CreationDate", ""),
+                            "state": image.get("State", ""),
+                            "root_device_type": image.get("RootDeviceType", ""),
+                            "virtualization_type": image.get("VirtualizationType", ""),
+                        }
+                    )
 
             return images
 
@@ -778,10 +774,12 @@ class AWSCloud(BaseCloud):
 
             architecture = filters.get("architecture")
             if architecture:
-                ec2_filters.append({
-                    "Name": "processor-info.supported-architecture",
-                    "Values": [architecture],
-                })
+                ec2_filters.append(
+                    {
+                        "Name": "processor-info.supported-architecture",
+                        "Values": [architecture],
+                    }
+                )
 
         if ec2_filters:
             describe_kwargs["Filters"] = ec2_filters
@@ -802,25 +800,26 @@ class AWSCloud(BaseCloud):
                         if vcpus < vcpus_min or memory_mib < memory_min:
                             continue
 
-                    sizes.append({
-                        "id": instance_type.get("InstanceType", ""),
-                        "name": instance_type.get("InstanceType", ""),
-                        "vcpus": vcpus,
-                        "memory_mib": memory_mib,
-                        "memory_gb": round(memory_mib / 1024, 2),
-                        "architectures": instance_type.get(
-                            "ProcessorInfo", {}
-                        ).get("SupportedArchitectures", []),
-                        "network_performance": instance_type.get(
-                            "NetworkInfo", {}
-                        ).get("NetworkPerformance", ""),
-                        "ebs_optimized": instance_type.get(
-                            "EbsInfo", {}
-                        ).get("EbsOptimizedSupport", "") == "default",
-                        "current_generation": instance_type.get(
-                            "CurrentGeneration", False
-                        ),
-                    })
+                    sizes.append(
+                        {
+                            "id": instance_type.get("InstanceType", ""),
+                            "name": instance_type.get("InstanceType", ""),
+                            "vcpus": vcpus,
+                            "memory_mib": memory_mib,
+                            "memory_gb": round(memory_mib / 1024, 2),
+                            "architectures": instance_type.get("ProcessorInfo", {}).get(
+                                "SupportedArchitectures", []
+                            ),
+                            "network_performance": instance_type.get("NetworkInfo", {}).get(
+                                "NetworkPerformance", ""
+                            ),
+                            "ebs_optimized": instance_type.get("EbsInfo", {}).get(
+                                "EbsOptimizedSupport", ""
+                            )
+                            == "default",
+                            "current_generation": instance_type.get("CurrentGeneration", False),
+                        }
+                    )
 
             return sizes
 
@@ -841,12 +840,14 @@ class AWSCloud(BaseCloud):
 
             regions: list[dict] = []
             for region in response.get("Regions", []):
-                regions.append({
-                    "id": region.get("RegionName", ""),
-                    "name": region.get("RegionName", ""),
-                    "endpoint": region.get("Endpoint", ""),
-                    "opt_in_status": region.get("OptInStatus", ""),
-                })
+                regions.append(
+                    {
+                        "id": region.get("RegionName", ""),
+                        "name": region.get("RegionName", ""),
+                        "endpoint": region.get("Endpoint", ""),
+                        "opt_in_status": region.get("OptInStatus", ""),
+                    }
+                )
 
             return regions
 
@@ -877,13 +878,15 @@ class AWSCloud(BaseCloud):
                         name = tag.get("Value", "")
                         break
 
-                vpcs.append({
-                    "id": vpc.get("VpcId", ""),
-                    "name": name,
-                    "cidr_block": vpc.get("CidrBlock", ""),
-                    "is_default": vpc.get("IsDefault", False),
-                    "state": vpc.get("State", ""),
-                })
+                vpcs.append(
+                    {
+                        "id": vpc.get("VpcId", ""),
+                        "name": name,
+                        "cidr_block": vpc.get("CidrBlock", ""),
+                        "is_default": vpc.get("IsDefault", False),
+                        "state": vpc.get("State", ""),
+                    }
+                )
 
             return vpcs
 
@@ -918,16 +921,18 @@ class AWSCloud(BaseCloud):
                         name = tag.get("Value", "")
                         break
 
-                subnets.append({
-                    "id": subnet.get("SubnetId", ""),
-                    "name": name,
-                    "vpc_id": subnet.get("VpcId", ""),
-                    "cidr_block": subnet.get("CidrBlock", ""),
-                    "availability_zone": subnet.get("AvailabilityZone", ""),
-                    "available_ip_count": subnet.get("AvailableIpAddressCount", 0),
-                    "default_for_az": subnet.get("DefaultForAz", False),
-                    "map_public_ip_on_launch": subnet.get("MapPublicIpOnLaunch", False),
-                })
+                subnets.append(
+                    {
+                        "id": subnet.get("SubnetId", ""),
+                        "name": name,
+                        "vpc_id": subnet.get("VpcId", ""),
+                        "cidr_block": subnet.get("CidrBlock", ""),
+                        "availability_zone": subnet.get("AvailabilityZone", ""),
+                        "available_ip_count": subnet.get("AvailableIpAddressCount", 0),
+                        "default_for_az": subnet.get("DefaultForAz", False),
+                        "map_public_ip_on_launch": subnet.get("MapPublicIpOnLaunch", False),
+                    }
+                )
 
             return subnets
 
@@ -955,14 +960,16 @@ class AWSCloud(BaseCloud):
 
             security_groups: list[dict] = []
             for sg in response.get("SecurityGroups", []):
-                security_groups.append({
-                    "id": sg.get("GroupId", ""),
-                    "name": sg.get("GroupName", ""),
-                    "description": sg.get("Description", ""),
-                    "vpc_id": sg.get("VpcId", ""),
-                    "ingress_rules_count": len(sg.get("IpPermissions", [])),
-                    "egress_rules_count": len(sg.get("IpPermissionsEgress", [])),
-                })
+                security_groups.append(
+                    {
+                        "id": sg.get("GroupId", ""),
+                        "name": sg.get("GroupName", ""),
+                        "description": sg.get("Description", ""),
+                        "vpc_id": sg.get("VpcId", ""),
+                        "ingress_rules_count": len(sg.get("IpPermissions", [])),
+                        "egress_rules_count": len(sg.get("IpPermissionsEgress", [])),
+                    }
+                )
 
             return security_groups
 
@@ -983,12 +990,14 @@ class AWSCloud(BaseCloud):
 
             key_pairs: list[dict] = []
             for kp in response.get("KeyPairs", []):
-                key_pairs.append({
-                    "name": kp.get("KeyName", ""),
-                    "fingerprint": kp.get("KeyFingerprint", ""),
-                    "key_type": kp.get("KeyType", ""),
-                    "created_at": kp.get("CreateTime"),
-                })
+                key_pairs.append(
+                    {
+                        "name": kp.get("KeyName", ""),
+                        "fingerprint": kp.get("KeyFingerprint", ""),
+                        "key_type": kp.get("KeyType", ""),
+                        "created_at": kp.get("CreateTime"),
+                    }
+                )
 
             return key_pairs
 

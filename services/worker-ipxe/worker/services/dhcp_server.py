@@ -1,15 +1,14 @@
-"""
-Full DHCP server for IP assignment and PXE boot.
+"""Full DHCP server for IP assignment and PXE boot.
 
 Provides complete DHCP service (IP allocation + PXE boot info).
 Uses dnsmasq wrapper for production-grade DHCP service.
 """
 
 import asyncio
-import structlog
 import tempfile
 from pathlib import Path
-from typing import Optional
+
+import structlog
 
 from worker.config import WorkerConfig
 
@@ -22,8 +21,8 @@ class DHCPFullServer:
     def __init__(self, config: WorkerConfig):
         self.config = config
         self.running = False
-        self.process: Optional[asyncio.subprocess.Process] = None
-        self.config_file: Optional[Path] = None
+        self.process: asyncio.subprocess.Process | None = None
+        self.config_file: Path | None = None
 
     def _generate_dnsmasq_config(self) -> str:
         """Generate dnsmasq configuration."""
@@ -44,7 +43,7 @@ dhcp-range={self.config.dhcp_range_start},{self.config.dhcp_range_end},12h
 dhcp-option=3,{self.config.dhcp_gateway}
 
 # DNS servers
-dhcp-option=6,{','.join(dns_servers)}
+dhcp-option=6,{",".join(dns_servers)}
 
 # Domain name
 dhcp-option=15,cluster.local
@@ -102,7 +101,8 @@ pid-file=/tmp/dnsmasq.pid
         try:
             self.process = await asyncio.create_subprocess_exec(
                 "dnsmasq",
-                "--conf-file", str(self.config_file),
+                "--conf-file",
+                str(self.config_file),
                 "--no-daemon",
                 "--log-facility=-",  # Log to stderr
                 stdout=asyncio.subprocess.PIPE,
@@ -156,7 +156,7 @@ pid-file=/tmp/dnsmasq.pid
                 self.process.terminate()
                 await asyncio.wait_for(self.process.wait(), timeout=5.0)
                 logger.info("dhcp_server_stopped")
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning("dhcp_server_kill_timeout_forcing")
                 self.process.kill()
                 await self.process.wait()

@@ -17,9 +17,11 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import httpx
+
+from ..db.run_db import run_db
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +79,7 @@ class AppEndpoint:
     port: int
     protocol: str = "http"
     path: str = "/"
-    health_check_url: Optional[str] = None
+    health_check_url: str | None = None
     priority: int = 100
 
 
@@ -112,7 +114,7 @@ class ElderClient:
         self.api_key = api_key
         self.timeout = timeout
         self.max_retries = max_retries
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> ElderClient:
         """Async context manager entry."""
@@ -145,8 +147,8 @@ class ElderClient:
         self,
         method: str,
         path: str,
-        data: Optional[dict[str, Any]] = None,
-        params: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Make HTTP request with retry logic.
 
@@ -173,9 +175,7 @@ class ElderClient:
 
         for attempt in range(self.max_retries):
             try:
-                log.debug(
-                    f"Elder {method} {path} (attempt {attempt + 1}/{self.max_retries})"
-                )
+                log.debug(f"Elder {method} {path} (attempt {attempt + 1}/{self.max_retries})")
 
                 response = await self._client.request(
                     method=method,
@@ -201,11 +201,9 @@ class ElderClient:
 
                 # Handle server errors with retry
                 if response.status_code >= 500:
-                    last_error = ElderConnectionError(
-                        f"Server error {response.status_code}"
-                    )
+                    last_error = ElderConnectionError(f"Server error {response.status_code}")
                     if attempt < self.max_retries - 1:
-                        wait_time = self.RETRY_DELAY_SECONDS * (2 ** attempt)
+                        wait_time = self.RETRY_DELAY_SECONDS * (2**attempt)
                         log.warning(
                             f"Elder server error, retrying in {wait_time}s: {response.status_code}"
                         )
@@ -238,10 +236,8 @@ class ElderClient:
             except (httpx.ConnectError, httpx.TimeoutException) as e:
                 last_error = ElderConnectionError(f"Connection failed: {str(e)}")
                 if attempt < self.max_retries - 1:
-                    wait_time = self.RETRY_DELAY_SECONDS * (2 ** attempt)
-                    log.warning(
-                        f"Elder connection failed, retrying in {wait_time}s: {str(e)}"
-                    )
+                    wait_time = self.RETRY_DELAY_SECONDS * (2**attempt)
+                    log.warning(f"Elder connection failed, retrying in {wait_time}s: {str(e)}")
                     await asyncio.sleep(wait_time)
                     continue
                 raise last_error
@@ -280,11 +276,11 @@ class ElderClient:
         hostname: str,
         ip: str,
         fqdn: str,
-        apps: Optional[list[str]] = None,
+        apps: list[str] | None = None,
         zone: str = "default",
         pool: str = "default",
-        tags: Optional[dict[str, str]] = None,
-        metadata: Optional[dict[str, Any]] = None,
+        tags: dict[str, str] | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Register a host with Elder.
 
@@ -350,9 +346,7 @@ class ElderClient:
         log.info(f"Updating host in Elder: {hostname}")
 
         try:
-            result = await self._request(
-                "PUT", f"/api/v1/hosts/{hostname}", data=payload
-            )
+            result = await self._request("PUT", f"/api/v1/hosts/{hostname}", data=payload)
             log.info(f"Host updated successfully: {hostname}")
             return result
         except ElderNotFoundError:
@@ -400,7 +394,7 @@ class ElderClient:
         port: int,
         protocol: str = "http",
         path: str = "/",
-        health_check_url: Optional[str] = None,
+        health_check_url: str | None = None,
         priority: int = 100,
     ) -> dict[str, Any]:
         """Register an application endpoint with Elder.
@@ -434,17 +428,13 @@ class ElderClient:
         log.info(f"Registering app endpoint with Elder: {app_name}")
 
         try:
-            result = await self._request(
-                "POST", "/api/v1/applications", data=payload
-            )
+            result = await self._request("POST", "/api/v1/applications", data=payload)
             log.info(f"Application registered successfully: {app_name}")
             return result
         except ElderConflictError:
             # App already exists, update instead
             log.info(f"Application already exists, updating: {app_name}")
-            return await self._request(
-                "PUT", f"/api/v1/applications/{app_name}", data=payload
-            )
+            return await self._request("PUT", f"/api/v1/applications/{app_name}", data=payload)
 
     async def sync_machine(self, machine: dict[str, Any]) -> dict[str, Any]:
         """Sync machine data to Elder.
@@ -499,9 +489,7 @@ class ElderClient:
         log.info(f"Syncing machine to Elder: {hostname} ({machine_id})")
 
         try:
-            result = await self._request(
-                "POST", "/api/v1/machines/sync", data=payload
-            )
+            result = await self._request("POST", "/api/v1/machines/sync", data=payload)
             log.info(f"Machine synced successfully: {hostname}")
             return result
         except ElderError as e:
@@ -509,7 +497,7 @@ class ElderClient:
             raise
 
 
-async def get_elder_client(db) -> Optional[ElderClient]:
+async def get_elder_client(db) -> ElderClient | None:
     """Get configured Elder client from database.
 
     Reads Elder configuration from elder_config table and returns
@@ -529,8 +517,13 @@ async def get_elder_client(db) -> Optional[ElderClient]:
         log.debug("Elder configuration not available (table missing)")
         return None
 
-    # Get active configuration
-    config = db(db.elder_config.is_active).select().first()
+    # Get active configuration.
+    # Regression: gh-22. Off the event loop via run_db() instead of blocking
+    # the request coroutine inline.
+    def _fetch_config() -> Any:
+        return db(db.elder_config.is_active).select().first()
+
+    config = await run_db(_fetch_config)
 
     if not config:
         log.debug("No active Elder configuration found")

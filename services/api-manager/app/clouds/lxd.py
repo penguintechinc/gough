@@ -66,29 +66,17 @@ class LXDCloud(BaseCloud):
 
         # Extract configuration with environment variable fallbacks
         self._api_url = config.get(
-            "LXD_API_URL",
-            os.environ.get("LXD_API_URL", "https://localhost:8443")
+            "LXD_API_URL", os.environ.get("LXD_API_URL", "https://localhost:8443")
         )
-        self._client_cert = config.get(
-            "LXD_CLIENT_CERT",
-            os.environ.get("LXD_CLIENT_CERT", "")
-        )
-        self._client_key = config.get(
-            "LXD_CLIENT_KEY",
-            os.environ.get("LXD_CLIENT_KEY", "")
-        )
+        self._client_cert = config.get("LXD_CLIENT_CERT", os.environ.get("LXD_CLIENT_CERT", ""))
+        self._client_key = config.get("LXD_CLIENT_KEY", os.environ.get("LXD_CLIENT_KEY", ""))
         self._trust_password = config.get(
-            "LXD_TRUST_PASSWORD",
-            os.environ.get("LXD_TRUST_PASSWORD", "")
+            "LXD_TRUST_PASSWORD", os.environ.get("LXD_TRUST_PASSWORD", "")
         )
         self._verify_ssl = config.get(
-            "LXD_VERIFY_SSL",
-            os.environ.get("LXD_VERIFY_SSL", "true").lower() == "true"
+            "LXD_VERIFY_SSL", os.environ.get("LXD_VERIFY_SSL", "true").lower() == "true"
         )
-        self._project = config.get(
-            "LXD_PROJECT",
-            os.environ.get("LXD_PROJECT", "default")
-        )
+        self._project = config.get("LXD_PROJECT", os.environ.get("LXD_PROJECT", "default"))
 
     def authenticate(self) -> bool:
         """Authenticate with LXD server using client certificates.
@@ -102,20 +90,14 @@ class LXDCloud(BaseCloud):
         try:
             import pylxd
         except ImportError:
-            raise CloudAuthError(
-                "pylxd library not installed. Install with: pip install pylxd"
-            )
+            raise CloudAuthError("pylxd library not installed. Install with: pip install pylxd")
 
         try:
             # Validate certificate paths
             if self._client_cert and not os.path.isfile(self._client_cert):
-                raise CloudAuthError(
-                    f"Client certificate not found: {self._client_cert}"
-                )
+                raise CloudAuthError(f"Client certificate not found: {self._client_cert}")
             if self._client_key and not os.path.isfile(self._client_key):
-                raise CloudAuthError(
-                    f"Client key not found: {self._client_key}"
-                )
+                raise CloudAuthError(f"Client key not found: {self._client_key}")
 
             # Build certificate tuple if provided
             cert: tuple[str, str] | None = None
@@ -135,9 +117,7 @@ class LXDCloud(BaseCloud):
                 if self._trust_password:
                     self._client.authenticate(self._trust_password)
                 else:
-                    raise CloudAuthError(
-                        "Client is not trusted and no trust password provided"
-                    )
+                    raise CloudAuthError("Client is not trusted and no trust password provided")
 
             # Verify connection by fetching server info
             info = self._client.host_info
@@ -234,17 +214,13 @@ class LXDCloud(BaseCloud):
 
         if hasattr(instance, "created_at") and instance.created_at:
             try:
-                created_at = datetime.fromisoformat(
-                    instance.created_at.replace("Z", "+00:00")
-                )
+                created_at = datetime.fromisoformat(instance.created_at.replace("Z", "+00:00"))
             except (ValueError, AttributeError):
                 pass
 
         if hasattr(instance, "last_used_at") and instance.last_used_at:
             try:
-                updated_at = datetime.fromisoformat(
-                    instance.last_used_at.replace("Z", "+00:00")
-                )
+                updated_at = datetime.fromisoformat(instance.last_used_at.replace("Z", "+00:00"))
             except (ValueError, AttributeError):
                 pass
 
@@ -420,9 +396,7 @@ class LXDCloud(BaseCloud):
 
             # Add SSH keys via cloud-init if no cloud-init provided
             if spec.ssh_keys and not spec.cloud_init:
-                ssh_keys_yaml = "\n".join(
-                    f"  - {key}" for key in spec.ssh_keys
-                )
+                ssh_keys_yaml = "\n".join(f"  - {key}" for key in spec.ssh_keys)
                 config["user.user-data"] = f"""#cloud-config
 ssh_authorized_keys:
 {ssh_keys_yaml}
@@ -678,9 +652,7 @@ ssh_authorized_keys:
 
         try:
             if instance.status != "Running":
-                raise CloudError(
-                    f"Cannot freeze instance {machine_id}: not running"
-                )
+                raise CloudError(f"Cannot freeze instance {machine_id}: not running")
 
             instance.freeze(wait=True)
             log.info(f"Frozen LXD instance: {machine_id}")
@@ -709,9 +681,7 @@ ssh_authorized_keys:
 
         try:
             if instance.status != "Frozen":
-                raise CloudError(
-                    f"Cannot unfreeze instance {machine_id}: not frozen"
-                )
+                raise CloudError(f"Cannot unfreeze instance {machine_id}: not frozen")
 
             instance.unfreeze(wait=True)
             log.info(f"Unfrozen LXD instance: {machine_id}")
@@ -746,20 +716,20 @@ ssh_authorized_keys:
                         continue
 
                 properties = getattr(image, "properties", {}) or {}
-                result.append({
-                    "id": image.fingerprint,
-                    "fingerprint": image.fingerprint,
-                    "aliases": [
-                        a.get("name", "") for a in getattr(image, "aliases", [])
-                    ],
-                    "architecture": image.architecture,
-                    "description": properties.get("description", ""),
-                    "os": properties.get("os", ""),
-                    "release": properties.get("release", ""),
-                    "size": getattr(image, "size", 0),
-                    "created_at": getattr(image, "created_at", ""),
-                    "public": getattr(image, "public", False),
-                })
+                result.append(
+                    {
+                        "id": image.fingerprint,
+                        "fingerprint": image.fingerprint,
+                        "aliases": [a.get("name", "") for a in getattr(image, "aliases", [])],
+                        "architecture": image.architecture,
+                        "description": properties.get("description", ""),
+                        "os": properties.get("os", ""),
+                        "release": properties.get("release", ""),
+                        "size": getattr(image, "size", 0),
+                        "created_at": getattr(image, "created_at", ""),
+                        "public": getattr(image, "public", False),
+                    }
+                )
 
             return result
 
@@ -782,12 +752,14 @@ ssh_authorized_keys:
 
             result: list[dict] = []
             for profile in profiles:
-                result.append({
-                    "name": profile.name,
-                    "description": getattr(profile, "description", ""),
-                    "config": dict(getattr(profile, "config", {}) or {}),
-                    "devices": dict(getattr(profile, "devices", {}) or {}),
-                })
+                result.append(
+                    {
+                        "name": profile.name,
+                        "description": getattr(profile, "description", ""),
+                        "config": dict(getattr(profile, "config", {}) or {}),
+                        "devices": dict(getattr(profile, "devices", {}) or {}),
+                    }
+                )
 
             return result
 
@@ -810,13 +782,15 @@ ssh_authorized_keys:
 
             result: list[dict] = []
             for network in networks:
-                result.append({
-                    "name": network.name,
-                    "description": getattr(network, "description", ""),
-                    "type": getattr(network, "type", ""),
-                    "managed": getattr(network, "managed", False),
-                    "config": dict(getattr(network, "config", {}) or {}),
-                })
+                result.append(
+                    {
+                        "name": network.name,
+                        "description": getattr(network, "description", ""),
+                        "type": getattr(network, "type", ""),
+                        "managed": getattr(network, "managed", False),
+                        "config": dict(getattr(network, "config", {}) or {}),
+                    }
+                )
 
             return result
 
@@ -839,12 +813,14 @@ ssh_authorized_keys:
 
             result: list[dict] = []
             for pool in pools:
-                result.append({
-                    "name": pool.name,
-                    "driver": getattr(pool, "driver", ""),
-                    "description": getattr(pool, "description", ""),
-                    "config": dict(getattr(pool, "config", {}) or {}),
-                })
+                result.append(
+                    {
+                        "name": pool.name,
+                        "driver": getattr(pool, "driver", ""),
+                        "description": getattr(pool, "description", ""),
+                        "config": dict(getattr(pool, "config", {}) or {}),
+                    }
+                )
 
             return result
 
@@ -868,11 +844,13 @@ ssh_authorized_keys:
 
             result: list[dict] = []
             for project in projects:
-                result.append({
-                    "id": project.name,
-                    "name": project.name,
-                    "description": getattr(project, "description", ""),
-                })
+                result.append(
+                    {
+                        "id": project.name,
+                        "name": project.name,
+                        "description": getattr(project, "description", ""),
+                    }
+                )
 
             return result
 
@@ -925,9 +903,7 @@ ssh_authorized_keys:
         instance = self._get_instance(machine_id)
 
         if instance.status != "Running":
-            raise CloudError(
-                f"Cannot execute command: instance {machine_id} is not running"
-            )
+            raise CloudError(f"Cannot execute command: instance {machine_id} is not running")
 
         try:
             result = instance.execute(
@@ -1003,11 +979,13 @@ ssh_authorized_keys:
 
             result: list[dict] = []
             for snap in snapshots:
-                result.append({
-                    "name": snap.name,
-                    "stateful": getattr(snap, "stateful", False),
-                    "created_at": getattr(snap, "created_at", ""),
-                })
+                result.append(
+                    {
+                        "name": snap.name,
+                        "stateful": getattr(snap, "stateful", False),
+                        "created_at": getattr(snap, "created_at", ""),
+                    }
+                )
 
             return result
 

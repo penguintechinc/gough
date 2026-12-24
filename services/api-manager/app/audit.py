@@ -10,12 +10,12 @@ Provides comprehensive audit logging for:
 
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from functools import wraps
 from pathlib import Path
-from typing import Callable, Optional
 
 from quart import current_app, g, request
 
@@ -101,12 +101,12 @@ class AuditEvent:
     event_type: AuditEventType
     severity: AuditSeverity
     message: str
-    user_id: Optional[int] = None
-    user_email: Optional[str] = None
-    ip_address: Optional[str] = None
-    user_agent: Optional[str] = None
-    resource_type: Optional[str] = None
-    resource_id: Optional[str] = None
+    user_id: int | None = None
+    user_email: str | None = None
+    ip_address: str | None = None
+    user_agent: str | None = None
+    resource_type: str | None = None
+    resource_id: str | None = None
     details: dict = field(default_factory=dict)
     event_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: datetime = field(default_factory=datetime.utcnow)
@@ -144,9 +144,7 @@ class AuditLogger:
         self.app = app
 
         # Configure recording storage path
-        self._recording_path = Path(
-            app.config.get("AUDIT_RECORDING_PATH", "/var/gough/recordings")
-        )
+        self._recording_path = Path(app.config.get("AUDIT_RECORDING_PATH", "/var/gough/recordings"))
 
         # Create recording directory if it doesn't exist
         if app.config.get("AUDIT_RECORDING_ENABLED", True):
@@ -169,15 +167,9 @@ class AuditLogger:
         try:
             if request:
                 # Get real IP address (handle proxies)
-                x_forwarded = (
-                    request.headers.get("X-Forwarded-For", "")
-                    .split(",")[0]
-                    .strip()
-                )
+                x_forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
                 context["ip_address"] = (
-                    x_forwarded
-                    or request.headers.get("X-Real-IP")
-                    or request.remote_addr
+                    x_forwarded or request.headers.get("X-Real-IP") or request.remote_addr
                 )
                 context["user_agent"] = request.headers.get("User-Agent")
 
@@ -196,11 +188,11 @@ class AuditLogger:
         event_type: AuditEventType,
         message: str,
         severity: AuditSeverity = AuditSeverity.INFO,
-        resource_type: Optional[str] = None,
-        resource_id: Optional[str] = None,
-        details: Optional[dict] = None,
-        user_id: Optional[int] = None,
-        user_email: Optional[str] = None,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        details: dict | None = None,
+        user_id: int | None = None,
+        user_email: str | None = None,
     ) -> AuditEvent:
         """Log an audit event."""
         context = self._get_request_context()
@@ -241,10 +233,61 @@ class AuditLogger:
                     user_id=event.user_id,
                 )
                 db.commit()
+
+                # Publish audit entry-written event to NATS
+                self._publish_audit_event_nats(event)
         except Exception as e:
             # Don't let audit failures break the application
             if self.app:
                 self.app.logger.error(f"Failed to store audit event: {e}")
+
+    def _publish_audit_event_nats(self, event: AuditEvent) -> None:
+        """Publish audit entry-written event to NATS (fire-and-forget)."""
+        try:
+            import asyncio
+
+            from quart import current_app
+
+            # Try to get NATS client
+            nats_client = getattr(current_app, "nats_client", None)
+            if nats_client is None:
+                return
+
+            # Build audit payload
+            payload = {
+                "event_id": event.event_id,
+                "event_type": event.event_type.value,
+                "severity": event.severity.value,
+                "message": event.message,
+                "actor": event.user_email or f"user_{event.user_id}",
+                "action": event.event_type.value,
+                "resource_type": event.resource_type,
+                "resource_id": event.resource_id,
+                "timestamp": event.timestamp.isoformat(),
+            }
+
+            # Schedule async publish as a fire-and-forget task
+            async def _publish_async():
+                try:
+                    await nats_client.publish(
+                        subject="gough.audit.entry-written",
+                        payload=payload,
+                        tenant_id="__default__",
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    if self.app:
+                        self.app.logger.warning("NATS audit publish failed: %s", exc)
+
+            # Try to schedule in event loop if available
+            try:
+                asyncio.create_task(_publish_async())
+            except RuntimeError:
+                # No event loop available, skip async publish
+                pass
+        except Exception as exc:  # noqa: BLE001
+            # Swallow all errors in NATS publishing
+            if self.app:
+                self.app.logger.debug("NATS audit publish error (non-fatal): %s", exc)
 
     def _log_to_app_logger(self, event: AuditEvent) -> None:
         """Log audit event to application logger."""
@@ -273,7 +316,7 @@ class AuditLogger:
         session_id: str,
         target_host: str,
         target_user: str,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log shell session creation."""
         return self.log(
@@ -294,8 +337,8 @@ class AuditLogger:
         self,
         session_id: str,
         reason: str = "normal",
-        duration_seconds: Optional[int] = None,
-        details: Optional[dict] = None,
+        duration_seconds: int | None = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log shell session termination."""
         return self.log(
@@ -318,7 +361,7 @@ class AuditLogger:
         csr_id: str,
         common_name: str,
         requester: str,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log certificate signing request submission."""
         return self.log(
@@ -339,7 +382,7 @@ class AuditLogger:
         self,
         csr_id: str,
         approver: str,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log CSR approval."""
         return self.log(
@@ -361,7 +404,7 @@ class AuditLogger:
         common_name: str,
         serial_number: str,
         expires_at: datetime,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log certificate issuance."""
         msg = f"Certificate issued for {common_name} (serial: {serial_number})"
@@ -385,7 +428,7 @@ class AuditLogger:
         cert_id: str,
         serial_number: str,
         reason: str,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log certificate revocation."""
         return self.log(
@@ -408,7 +451,7 @@ class AuditLogger:
         agent_id: str,
         hostname: str,
         agent_version: str,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log agent enrollment."""
         return self.log(
@@ -430,7 +473,7 @@ class AuditLogger:
         agent_id: str,
         hostname: str,
         status: str,
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log agent heartbeat."""
         return self.log(
@@ -452,7 +495,7 @@ class AuditLogger:
         agent_id: str,
         hostname: str,
         reason: str = "unknown",
-        details: Optional[dict] = None,
+        details: dict | None = None,
     ) -> AuditEvent:
         """Log agent disconnection."""
         return self.log(
@@ -474,7 +517,7 @@ class AuditLogger:
         self,
         session_id: str,
         recording_data: bytes,
-        metadata: Optional[dict] = None,
+        metadata: dict | None = None,
     ) -> str:
         """Save session recording to storage.
 
@@ -529,8 +572,8 @@ def audit_action(
     event_type: AuditEventType,
     message_template: str,
     severity: AuditSeverity = AuditSeverity.INFO,
-    resource_type: Optional[str] = None,
-    resource_id_arg: Optional[str] = None,
+    resource_type: str | None = None,
+    resource_id_arg: str | None = None,
 ) -> Callable:
     """Decorator to automatically audit function calls.
 
@@ -604,7 +647,7 @@ def audit_action(
     return decorator
 
 
-def get_audit_logger() -> Optional[AuditLogger]:
+def get_audit_logger() -> AuditLogger | None:
     """Get the audit logger instance from current app."""
     try:
         if current_app and hasattr(current_app, "extensions"):
@@ -615,7 +658,7 @@ def get_audit_logger() -> Optional[AuditLogger]:
 
 
 # Global audit logger instance for non-Flask contexts
-_global_audit_logger: Optional[AuditLogger] = None
+_global_audit_logger: AuditLogger | None = None
 
 
 def init_audit_logger(app) -> AuditLogger:

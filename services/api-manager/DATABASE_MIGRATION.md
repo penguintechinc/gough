@@ -71,9 +71,9 @@ create_all_tables(db_uri)  # Creates all tables from SQLAlchemy models
 # Step 2: PyDAL connects to existing tables
 db = DAL(
     db_uri,
-    migrate=False,        # Don't modify schema
-    fake_migrate=True,    # Use existing tables
-    folder=None          # No migration folder needed
+    migrate=False,  # Don't modify schema
+    fake_migrate=True,  # Use existing tables
+    folder=None,  # No migration folder needed
 )
 ```
 

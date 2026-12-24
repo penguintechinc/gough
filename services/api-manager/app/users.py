@@ -22,8 +22,8 @@ users_bp = Blueprint("users", __name__)
 @admin_required
 async def get_users():
     """List all users with pagination (Admin only)."""
-    page = (await request.args).get("page", 1, type=int)
-    per_page = (await request.args).get("per_page", 20, type=int)
+    page = request.args.get("page", 1, type=int)
+    per_page = request.args.get("per_page", 20, type=int)
 
     # Limit per_page to reasonable bounds
     per_page = min(max(per_page, 1), 100)
@@ -34,15 +34,17 @@ async def get_users():
     for user in users:
         user.pop("password_hash", None)
 
-    return jsonify({
-        "users": users,
-        "pagination": {
-            "page": page,
-            "per_page": per_page,
-            "total": total,
-            "pages": (total + per_page - 1) // per_page,
-        },
-    }), 200
+    return jsonify(
+        {
+            "users": users,
+            "pagination": {
+                "page": page,
+                "per_page": per_page,
+                "total": total,
+                "pages": (total + per_page - 1) // per_page,
+            },
+        }
+    ), 200
 
 
 @users_bp.route("/<int:user_id>", methods=["GET"])
@@ -84,9 +86,7 @@ async def create_new_user():
         return jsonify({"error": "Password must be at least 8 characters"}), 400
 
     if role not in VALID_ROLES:
-        return jsonify({
-            "error": f"Invalid role. Must be one of: {', '.join(VALID_ROLES)}"
-        }), 400
+        return jsonify({"error": f"Invalid role. Must be one of: {', '.join(VALID_ROLES)}"}), 400
 
     # Check if user exists
     existing = get_user_by_email(email)
@@ -105,10 +105,12 @@ async def create_new_user():
     # Remove password hash from response
     user.pop("password_hash", None)
 
-    return jsonify({
-        "message": "User created successfully",
-        "user": user,
-    }), 201
+    return jsonify(
+        {
+            "message": "User created successfully",
+            "user": user,
+        }
+    ), 201
 
 
 @users_bp.route("/<int:user_id>", methods=["PUT"])
@@ -145,9 +147,9 @@ async def update_existing_user(user_id: int):
     if "role" in data:
         role = data["role"]
         if role not in VALID_ROLES:
-            return jsonify({
-                "error": f"Invalid role. Must be one of: {', '.join(VALID_ROLES)}"
-            }), 400
+            return jsonify(
+                {"error": f"Invalid role. Must be one of: {', '.join(VALID_ROLES)}"}
+            ), 400
         update_data["role"] = role
 
     # Active status update
@@ -160,6 +162,8 @@ async def update_existing_user(user_id: int):
         if len(password) < 8:
             return jsonify({"error": "Password must be at least 8 characters"}), 400
         update_data["password_hash"] = hash_password(password)
+        # Admin-issued reset: the admin knows this password, so force a change.
+        update_data["must_change_password"] = True
 
     if not update_data:
         return jsonify({"error": "No valid fields to update"}), 400
@@ -169,10 +173,12 @@ async def update_existing_user(user_id: int):
     # Remove password hash from response
     updated_user.pop("password_hash", None)
 
-    return jsonify({
-        "message": "User updated successfully",
-        "user": updated_user,
-    }), 200
+    return jsonify(
+        {
+            "message": "User updated successfully",
+            "user": updated_user,
+        }
+    ), 200
 
 
 @users_bp.route("/<int:user_id>", methods=["DELETE"])
@@ -206,11 +212,13 @@ async def delete_existing_user(user_id: int):
 @admin_required
 async def get_roles():
     """Get list of valid roles (Admin only)."""
-    return jsonify({
-        "roles": VALID_ROLES,
-        "descriptions": {
-            "admin": "Full access: user CRUD, settings, all features",
-            "maintainer": "Read/write access to resources, no user management",
-            "viewer": "Read-only access to resources",
-        },
-    }), 200
+    return jsonify(
+        {
+            "roles": VALID_ROLES,
+            "descriptions": {
+                "admin": "Full access: user CRUD, settings, all features",
+                "maintainer": "Read/write access to resources, no user management",
+                "viewer": "Read-only access to resources",
+            },
+        }
+    ), 200
