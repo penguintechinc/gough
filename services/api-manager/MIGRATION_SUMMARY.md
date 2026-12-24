@@ -105,9 +105,9 @@ Successfully converted the Gough API Manager from PyDAL-only to SQLAlchemy + PyD
   # Step 2: Connect PyDAL (no migrations)
   db = DAL(
       db_uri,
-      migrate=False,        # SQLAlchemy handles schema
-      fake_migrate=True,    # Use existing tables
-      folder=None          # No migration folder
+      migrate=False,  # SQLAlchemy handles schema
+      fake_migrate=True,  # Use existing tables
+      folder=None,  # No migration folder
   )
   ```
 

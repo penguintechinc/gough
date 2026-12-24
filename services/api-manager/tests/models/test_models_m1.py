@@ -1,8 +1,7 @@
 """Tests for M1 SQLAlchemy ORM classes."""
 
-import pytest
-from app.models_sqlalchemy import Base
 from app import models_m1
+from app.models_sqlalchemy import Base
 
 
 class TestNodeClass:

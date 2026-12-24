@@ -15,7 +15,7 @@ Metrics:
 from __future__ import annotations
 
 import logging
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 import httpx
 
@@ -54,7 +54,7 @@ class PrometheusClient(PrometheusClientProtocol):
         self._timeout = timeout
 
     async def snapshot_node_usage(
-        self, node_ids: Optional[Sequence[int]] = None
+        self, node_ids: Sequence[int] | None = None
     ) -> list[NodeUsageSnapshot]:
         """Return current per-node CPU/RAM/disk/net usage.
 
@@ -71,7 +71,7 @@ class PrometheusClient(PrometheusClientProtocol):
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 # Fetch CPU usage (100 - idle percentage)
                 cpu_query = (
-                    '100 - (avg by (instance) '
+                    "100 - (avg by (instance) "
                     '(irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)'
                 )
                 cpu_resp = await client.get(
@@ -82,8 +82,7 @@ class PrometheusClient(PrometheusClientProtocol):
 
                 # Fetch RAM usage
                 ram_query = (
-                    '(1 - (node_memory_MemAvailable_bytes / '
-                    'node_memory_MemTotal_bytes)) * 100'
+                    "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100"
                 )
                 ram_resp = await client.get(
                     f"{self._endpoint}/api/v1/query",
@@ -103,9 +102,7 @@ class PrometheusClient(PrometheusClientProtocol):
                 disk_data = self._parse_query_response(disk_resp)
 
                 # Fetch Network usage (receive bytes/sec)
-                net_query = (
-                    'irate(node_network_receive_bytes_total[5m])'
-                )
+                net_query = "irate(node_network_receive_bytes_total[5m])"
                 net_resp = await client.get(
                     f"{self._endpoint}/api/v1/query",
                     params={"query": net_query},
@@ -132,6 +129,7 @@ class PrometheusClient(PrometheusClientProtocol):
                     else:
                         # Hostname: try to extract trailing digits (e.g., "node-42" → 42)
                         import re
+
                         match = re.search(r"(\d+)$", host_part)
                         node_id = int(match.group(1)) if match else 0
                     if node_id == 0:
@@ -145,18 +143,10 @@ class PrometheusClient(PrometheusClientProtocol):
                 snapshots.append(
                     NodeUsageSnapshot(
                         node_id=node_id,
-                        cpu_used_pct=float(
-                            cpu_data.get(instance, {}).get("value", 0.0)
-                        ),
-                        ram_used_pct=float(
-                            ram_data.get(instance, {}).get("value", 0.0)
-                        ),
-                        disk_used_pct=float(
-                            disk_data.get(instance, {}).get("value", 0.0)
-                        ),
-                        net_used_bps=float(
-                            net_data.get(instance, {}).get("value", 0.0)
-                        ),
+                        cpu_used_pct=float(cpu_data.get(instance, {}).get("value", 0.0)),
+                        ram_used_pct=float(ram_data.get(instance, {}).get("value", 0.0)),
+                        disk_used_pct=float(disk_data.get(instance, {}).get("value", 0.0)),
+                        net_used_bps=float(net_data.get(instance, {}).get("value", 0.0)),
                     )
                 )
 
@@ -174,9 +164,7 @@ class PrometheusClient(PrometheusClientProtocol):
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 # Cluster-wide CPU (no by clause)
-                cpu_query = (
-                    '100 - (avg(irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)'
-                )
+                cpu_query = '100 - (avg(irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)'
                 cpu_resp = await client.get(
                     f"{self._endpoint}/api/v1/query",
                     params={"query": cpu_query},
@@ -185,8 +173,8 @@ class PrometheusClient(PrometheusClientProtocol):
 
                 # Cluster-wide RAM
                 ram_query = (
-                    '(1 - (sum(node_memory_MemAvailable_bytes) / '
-                    'sum(node_memory_MemTotal_bytes))) * 100'
+                    "(1 - (sum(node_memory_MemAvailable_bytes) / "
+                    "sum(node_memory_MemTotal_bytes))) * 100"
                 )
                 ram_resp = await client.get(
                     f"{self._endpoint}/api/v1/query",
@@ -217,7 +205,6 @@ class PrometheusClient(PrometheusClientProtocol):
                 ram_used_pct=0.0,
                 disk_used_pct=0.0,
             )
-
 
     def _parse_query_response(self, resp: httpx.Response) -> dict[str, dict]:
         """Parse Prometheus /api/v1/query response into {instance: {instance, value}}."""

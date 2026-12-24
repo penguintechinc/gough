@@ -127,16 +127,18 @@ class TestPolicyCoveredRouteRealAuth:
         body = await resp.get_json()
         # The seeded __default__ node is visible to the authenticated tenant.
         nodes = body.get("nodes", body) if isinstance(body, dict) else body
-        assert any(
-            n.get("tenant_id", "__default__") == "__default__"
-            for n in (nodes if isinstance(nodes, list) else [])
-        ) or nodes == [] or isinstance(body, dict)
+        assert (
+            any(
+                n.get("tenant_id", "__default__") == "__default__"
+                for n in (nodes if isinstance(nodes, list) else [])
+            )
+            or nodes == []
+            or isinstance(body, dict)
+        )
 
     async def test_no_authorization_header_returns_401(self, real_auth_env):
         """No Authorization header -> 401 from the ASGI OIDC gate."""
-        resp = await real_auth_env.client.get(
-            "/api/v1/nodes", follow_redirects=True
-        )
+        resp = await real_auth_env.client.get("/api/v1/nodes", follow_redirects=True)
         assert resp.status_code == 401
 
     async def test_garbage_token_returns_401(self, real_auth_env):
@@ -241,9 +243,7 @@ class TestAuthenticatedEndpointsRealAuth:
 
     async def test_logout_without_token_returns_401(self, real_auth_env):
         """POST /logout with no token -> 401 (auth required)."""
-        resp = await real_auth_env.client.post(
-            "/api/v1/auth/logout", json={"refresh_token": "x"}
-        )
+        resp = await real_auth_env.client.post("/api/v1/auth/logout", json={"refresh_token": "x"})
         assert resp.status_code == 401
 
     async def test_logout_with_valid_token_not_403(self, real_auth_env):
@@ -278,8 +278,6 @@ class TestAuthenticatedEndpointsRealAuth:
             headers={"Authorization": f"Bearer {token}"},
             json={"current_password": "a"},  # new_password missing -> handler 400
         )
-        assert resp.status_code != 403, (
-            "/change-password must be in SCOPE_POLICY with frozenset()"
-        )
+        assert resp.status_code != 403, "/change-password must be in SCOPE_POLICY with frozenset()"
         assert resp.status_code not in (401, 403)  # passed both middleware layers
         assert resp.status_code == 400  # handler's own validation error

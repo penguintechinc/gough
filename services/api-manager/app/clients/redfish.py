@@ -40,8 +40,9 @@ import os
 import socket
 import ssl
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal, Optional, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
 import requests
@@ -64,14 +65,16 @@ NATS_SUBJECT_DEFAULT_CREDS = "gough.bmc.default_credentials"
 # Well-known factory credential pairs that must never be left configured. Order
 # is significant: the first pair that authenticates is reported.
 DEFAULT_CREDENTIAL_PAIRS: tuple[tuple[str, str], ...] = (
-    ("root", "calvin"),       # Dell iDRAC factory default
-    ("admin", "admin"),       # Supermicro / generic factory default
-    ("ADMIN", "ADMIN"),       # Older Supermicro firmware
+    ("root", "calvin"),  # Dell iDRAC factory default
+    ("admin", "admin"),  # Supermicro / generic factory default
+    ("ADMIN", "ADMIN"),  # Older Supermicro firmware
     ("Administrator", "Administrator"),  # HPE iLO factory default
 )
 
 BootTarget = Literal["Pxe", "Hdd", "Cd", "UsbKey", "BiosSetup", "None"]
-ResetType = Literal["On", "ForceOff", "GracefulShutdown", "GracefulRestart", "ForceRestart", "PowerCycle"]
+ResetType = Literal[
+    "On", "ForceOff", "GracefulShutdown", "GracefulRestart", "ForceRestart", "PowerCycle"
+]
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +134,7 @@ class _NodeBmcProto(Protocol):
     endpoint: str
     username_ref: str
     password_ref: str
-    cert_fingerprint: Optional[str]
+    cert_fingerprint: str | None
     session_ttl_sec: int
     capabilities: Any
     factory_creds_detected: bool
@@ -144,7 +147,9 @@ class _AuditWriterProto(Protocol):
 
 class _RedisProto(Protocol):
     def get(self, key: str) -> Any: ...  # pragma: no cover
-    def set(self, key: str, value: Any, ex: Optional[int] = ..., nx: bool = ...) -> Any: ...  # pragma: no cover
+    def set(
+        self, key: str, value: Any, ex: int | None = ..., nx: bool = ...
+    ) -> Any: ...  # pragma: no cover
     def delete(self, *keys: str) -> int: ...  # pragma: no cover
 
 
@@ -163,9 +168,9 @@ class Sensor:
     """Thermal/power sensor reading from ``/redfish/v1/Chassis/.../Thermal|Power``."""
 
     name: str
-    reading: Optional[float]
-    units: Optional[str]
-    health: Optional[str]
+    reading: float | None
+    units: str | None
+    health: str | None
     kind: Literal["temperature", "fan", "power", "voltage"]
 
 
@@ -174,11 +179,11 @@ class SelEntry:
     """System Event Log entry from ``/redfish/v1/Systems/.../LogServices/Sel/Entries``."""
 
     id: str
-    created: Optional[str]
-    severity: Optional[str]
+    created: str | None
+    severity: str | None
     message: str
-    sensor_type: Optional[str] = None
-    entry_code: Optional[str] = None
+    sensor_type: str | None = None
+    entry_code: str | None = None
 
 
 @dataclass(slots=True)
@@ -189,8 +194,8 @@ class FirmwareComponent:
     name: str
     version: str
     updateable: bool
-    manufacturer: Optional[str] = None
-    release_date: Optional[str] = None
+    manufacturer: str | None = None
+    release_date: str | None = None
 
 
 @dataclass(slots=True)
@@ -260,11 +265,11 @@ class _PinnedAdapter(HTTPAdapter):
     differs from ``expected_fingerprint`` — there is no fallback.
     """
 
-    def __init__(self, expected_fingerprint: Optional[str]) -> None:
-        self.expected_fingerprint: Optional[str] = (
+    def __init__(self, expected_fingerprint: str | None) -> None:
+        self.expected_fingerprint: str | None = (
             _normalize_fingerprint(expected_fingerprint) if expected_fingerprint else None
         )
-        self.captured_fingerprint: Optional[str] = None
+        self.captured_fingerprint: str | None = None
         super().__init__()
 
     def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:  # type: ignore[override]
@@ -326,12 +331,12 @@ class RedfishClient:
         vault_client: _VaultClientProto,
         node_bmc_record: _NodeBmcProto,
         *,
-        audit_writer: Optional[_AuditWriterProto] = None,
-        redis_client: Optional[_RedisProto] = None,
-        nats_publisher: Optional[_NatsPublisherProto] = None,
+        audit_writer: _AuditWriterProto | None = None,
+        redis_client: _RedisProto | None = None,
+        nats_publisher: _NatsPublisherProto | None = None,
         timeout: float = DEFAULT_TIMEOUT_SEC,
-        cluster_id: Optional[str] = None,
-        on_fingerprint_pinned: Optional[Any] = None,
+        cluster_id: str | None = None,
+        on_fingerprint_pinned: Any | None = None,
     ) -> None:
         if not endpoint:
             raise ValueError("endpoint is required")
@@ -358,7 +363,7 @@ class RedfishClient:
         # _PinnedAdapter.send().
         self._session.verify = False
 
-        self._token: Optional[_SessionToken] = None
+        self._token: _SessionToken | None = None
 
     @property
     def session_cache_key(self) -> str:
@@ -387,9 +392,7 @@ class RedfishClient:
         if data is None and isinstance(resp, dict):
             data = resp.get("data")
         if not isinstance(data, dict) or field_name not in data:
-            raise BMCAuthFailure(
-                f"Vault KV path {path!r} missing field {field_name!r}"
-            )
+            raise BMCAuthFailure(f"Vault KV path {path!r} missing field {field_name!r}")
         value = data[field_name]
         if not isinstance(value, str) or not value:
             raise BMCAuthFailure(f"Vault credential at {ref!r} is empty")
@@ -403,8 +406,8 @@ class RedfishClient:
         self,
         action: str,
         *,
-        before: Optional[dict[str, Any]] = None,
-        after: Optional[dict[str, Any]] = None,
+        before: dict[str, Any] | None = None,
+        after: dict[str, Any] | None = None,
     ) -> None:
         if self._audit is None:
             return
@@ -419,8 +422,9 @@ class RedfishClient:
                 after=after,
             )
         except Exception:  # pragma: no cover - audit failures must not mask BMC ops
-            logger.exception("audit append failed for action=%s node=%s",
-                             action, self._node_bmc.node_id)
+            logger.exception(
+                "audit append failed for action=%s node=%s", action, self._node_bmc.node_id
+            )
 
     def _emit_default_creds_event(self, username: str) -> None:
         if self._nats is None:
@@ -457,9 +461,7 @@ class RedfishClient:
         parsed = urlparse(f"{self.endpoint}/redfish/v1/")
         host = parsed.hostname or ""
         port = parsed.port or 443
-        timeout = (
-            self._timeout[0] if isinstance(self._timeout, tuple) else float(self._timeout)
-        )
+        timeout = self._timeout[0] if isinstance(self._timeout, tuple) else float(self._timeout)
 
         # Gate TOFU behind explicit env flag when no pin is pre-configured
         if not getattr(self._node_bmc, "cert_fingerprint", None):
@@ -492,9 +494,7 @@ class RedfishClient:
 
         # Touch ServiceRoot to verify reachability.
         try:
-            resp = self._session.get(
-                f"{self.endpoint}/redfish/v1/", timeout=self._timeout
-            )
+            resp = self._session.get(f"{self.endpoint}/redfish/v1/", timeout=self._timeout)
         except BMCCertPinMismatch:
             raise
         except BMCUnreachable:
@@ -503,9 +503,7 @@ class RedfishClient:
             raise BMCUnreachable(f"failed to reach Redfish service root: {exc}") from exc
 
         if resp.status_code >= 500:
-            raise BMCUnreachable(
-                f"Redfish service root returned {resp.status_code}"
-            )
+            raise BMCUnreachable(f"Redfish service root returned {resp.status_code}")
 
         # Persist the pin if this was a TOFU first-connect.
         if not getattr(self._node_bmc, "cert_fingerprint", None):
@@ -602,8 +600,10 @@ class RedfishClient:
         if not token or not location:
             raise BMCOperationFailed("login response missing X-Auth-Token/Location headers")
 
-        ttl = max(int(getattr(self._node_bmc, "session_ttl_sec", DEFAULT_SESSION_TTL_SEC)),
-                  SESSION_TTL_MARGIN_SEC + 1)
+        ttl = max(
+            int(getattr(self._node_bmc, "session_ttl_sec", DEFAULT_SESSION_TTL_SEC)),
+            SESSION_TTL_MARGIN_SEC + 1,
+        )
         sess = _SessionToken(
             token=token,
             location=self._absolute(location),
@@ -613,7 +613,7 @@ class RedfishClient:
         self._cache_session(sess, ttl - SESSION_TTL_MARGIN_SEC)
         return sess
 
-    def _cached_session(self) -> Optional[_SessionToken]:
+    def _cached_session(self) -> _SessionToken | None:
         if self._redis is None:
             return None
         try:
@@ -660,7 +660,7 @@ class RedfishClient:
         method: str,
         path: str,
         *,
-        json_body: Optional[dict[str, Any]] = None,
+        json_body: dict[str, Any] | None = None,
         retry_on_401: bool = True,
     ) -> _RedfishOpResult:
         # Verify cert pin before every authenticated request.
@@ -669,8 +669,7 @@ class RedfishClient:
             _req_host = parsed.hostname or ""
             _req_port = parsed.port or 443
             _req_timeout = (
-                self._timeout[0] if isinstance(self._timeout, tuple)
-                else float(self._timeout)
+                self._timeout[0] if isinstance(self._timeout, tuple) else float(self._timeout)
             )
             live_fp = _fetch_cert_fingerprint(_req_host, _req_port, _req_timeout)
             if live_fp != self._adapter.expected_fingerprint:
@@ -811,9 +810,7 @@ class RedfishClient:
         return sensors
 
     def get_sel_log(self) -> list[SelEntry]:
-        body = self._request(
-            "GET", "/redfish/v1/Systems/1/LogServices/Sel/Entries"
-        ).body
+        body = self._request("GET", "/redfish/v1/Systems/1/LogServices/Sel/Entries").body
         entries: list[SelEntry] = []
         for entry in _safe_iter(body.get("Members")):
             entries.append(
@@ -830,9 +827,7 @@ class RedfishClient:
         return entries
 
     def get_firmware_inventory(self) -> list[FirmwareComponent]:
-        body = self._request(
-            "GET", "/redfish/v1/UpdateService/FirmwareInventory"
-        ).body
+        body = self._request("GET", "/redfish/v1/UpdateService/FirmwareInventory").body
         components: list[FirmwareComponent] = []
         for member in _safe_iter(body.get("Members")):
             href = member.get("@odata.id")
@@ -924,9 +919,7 @@ class RedfishClient:
             "supports_simple_update": bool(
                 _get_in(update_service, ("Actions", "#UpdateService.SimpleUpdate"))
             ),
-            "firmware_inventory_uri": _get_in(
-                update_service, ("FirmwareInventory", "@odata.id")
-            ),
+            "firmware_inventory_uri": _get_in(update_service, ("FirmwareInventory", "@odata.id")),
             "session_service_uri": _get_in(root, ("SessionService", "@odata.id")),
         }
         self._node_bmc.capabilities = caps
@@ -964,7 +957,7 @@ class RedfishClient:
         except Exception:  # pragma: no cover
             pass
 
-    def __enter__(self) -> "RedfishClient":
+    def __enter__(self) -> RedfishClient:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -983,7 +976,7 @@ def _safe_iter(obj: Any) -> Iterable[dict[str, Any]]:
                 yield item
 
 
-def _to_float(val: Any) -> Optional[float]:
+def _to_float(val: Any) -> float | None:
     if val is None:
         return None
     try:
@@ -1001,7 +994,7 @@ def _get_in(obj: Any, path: tuple[str, ...]) -> Any:
     return cur
 
 
-def _detect_vendor_string(root: dict[str, Any]) -> Optional[str]:
+def _detect_vendor_string(root: dict[str, Any]) -> str | None:
     name = root.get("Name") or root.get("Product")
     if not isinstance(name, str):
         return None

@@ -16,19 +16,16 @@ Targets:
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import importlib
 import json
 import threading
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Base fixture
@@ -274,9 +271,7 @@ async def test_has_scope_with_list_scope(app_nodes):
     async with app_nodes.test_client() as client:
         async with app_nodes.app_context():
             g.current_user = {
-                "_jwt_payload": {
-                    "scope": ["gough.nodes.read", "gough.nodes.provision"]
-                }
+                "_jwt_payload": {"scope": ["gough.nodes.read", "gough.nodes.provision"]}
             }
             # Should check list membership
             assert _has_scope("gough.nodes.read") is True
@@ -291,11 +286,7 @@ async def test_has_scope_with_string_scope(app_nodes):
 
     async with app_nodes.test_client() as client:
         async with app_nodes.app_context():
-            g.current_user = {
-                "_jwt_payload": {
-                    "scope": "gough.nodes.read gough.nodes.provision"
-                }
-            }
+            g.current_user = {"_jwt_payload": {"scope": "gough.nodes.read gough.nodes.provision"}}
             assert _has_scope("gough.nodes.read") is True
             assert _has_scope("gough.biomes.write") is False
 
@@ -318,7 +309,7 @@ async def test_decode_cursor_naive_datetime(app_nodes):
     node_id, ts_decoded = _decode_cursor(cursor)
     assert node_id == 123
     assert ts_decoded.tzinfo is not None
-    assert ts_decoded.tzinfo == timezone.utc
+    assert ts_decoded.tzinfo == UTC
 
 
 @pytest.mark.asyncio
@@ -326,12 +317,12 @@ async def test_decode_cursor_with_utc_timezone(app_nodes):
     """Test _decode_cursor preserves existing UTC timezone."""
     from app.api.nodes import _decode_cursor, _encode_cursor
 
-    ts_utc = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    ts_utc = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
     cursor = _encode_cursor(456, ts_utc)
 
     node_id, ts_decoded = _decode_cursor(cursor)
     assert node_id == 456
-    assert ts_decoded.tzinfo == timezone.utc
+    assert ts_decoded.tzinfo == UTC
 
 
 @pytest.mark.asyncio
@@ -552,7 +543,7 @@ async def test_get_node_tags_with_operator_tags_shadowing(app_nodes, dal):
         tag_key="cpu",
         tag_value="cores:16",  # shadows hardware tag
         set_by_actor_sub="operator-user",
-        set_at=datetime.now(timezone.utc),
+        set_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -637,9 +628,7 @@ async def test_get_cloud_init_invalid_baseline(app_nodes, dal):
     dal.commit()
 
     async with app_nodes.test_client() as client:
-        resp = await client.get(
-            f"/api/v1/nodes/{node_id}/cloud-init?baseline=invalid"
-        )
+        resp = await client.get(f"/api/v1/nodes/{node_id}/cloud-init?baseline=invalid")
         assert resp.status_code == 400
 
 

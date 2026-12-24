@@ -1,7 +1,7 @@
 """Tests for SPIRE client."""
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,7 +24,7 @@ class TestSpireModels:
 
     def test_spire_svid(self) -> None:
         """SpireSvid accepts required fields."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         svid = SpireSvid(
             spiffe_id="spiffe://ex.com/service/api",
             cert_pem="-----BEGIN CERTIFICATE-----",
@@ -93,9 +93,7 @@ class TestSpireClientInit:
     def test_init_rejects_invalid_server_address(self) -> None:
         """SpireClient rejects server address without :port."""
         with pytest.raises(ValueError, match="Must contain ':' separator"):
-            SpireClient(
-                workload_api_socket="unix:///tmp/api.sock", server_address="localhost"
-            )
+            SpireClient(workload_api_socket="unix:///tmp/api.sock", server_address="localhost")
 
 
 class TestFetchX509Svid:
@@ -111,7 +109,7 @@ class TestFetchX509Svid:
         mock_svid.spiffe_id = "spiffe://ex.com/service/api"
         mock_svid.cert.public_bytes_pem.return_value = "CERT_PEM"
         mock_svid.private_key.private_bytes_pem.return_value = "KEY_PEM"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         mock_svid.cert.expires_at = now
 
         mock_context = MagicMock()
@@ -220,9 +218,7 @@ class TestRegisterWorkload:
     @patch("app.clients.spire.subprocess.run")
     def test_register_workload_nonzero_exit_raises(self, mock_run: MagicMock) -> None:
         """register_workload raises on non-zero exit."""
-        mock_run.return_value = MagicMock(
-            returncode=1, stdout="", stderr="Error message"
-        )
+        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="Error message")
 
         client = SpireClient(server_address="spire:8081")
         entry = SpireRegistrationEntry(
@@ -250,9 +246,7 @@ class TestRegisterWorkload:
     @patch("app.clients.spire.subprocess.run")
     def test_register_workload_parse_failure(self, mock_run: MagicMock) -> None:
         """register_workload raises if entry ID not in output."""
-        mock_run.return_value = MagicMock(
-            returncode=0, stdout="No entry ID here\n", stderr=""
-        )
+        mock_run.return_value = MagicMock(returncode=0, stdout="No entry ID here\n", stderr="")
 
         client = SpireClient(server_address="spire:8081")
         entry = SpireRegistrationEntry(
@@ -275,9 +269,7 @@ class TestListRegistrations:
                     {
                         "spiffeID": "spiffe://ex.com/app1",
                         "parentID": "spiffe://ex.com/agent",
-                        "selectors": [
-                            {"type": "k8s", "value": "pod:p1"}
-                        ],
+                        "selectors": [{"type": "k8s", "value": "pod:p1"}],
                         "ttl": 3600,
                     }
                 ]
@@ -327,7 +319,7 @@ class TestWaitForWorkloadApi:
         mock_svid.spiffe_id = "spiffe://ex.com/service"
         mock_svid.cert.public_bytes_pem.return_value = "CERT"
         mock_svid.private_key.private_bytes_pem.return_value = "KEY"
-        mock_svid.cert.expires_at = datetime.now(timezone.utc)
+        mock_svid.cert.expires_at = datetime.now(UTC)
         mock_context.svid_list = [mock_svid]
         mock_api.fetch_x509_context.return_value = mock_context
 
@@ -367,7 +359,7 @@ class TestNoPrivateKeyLogging:
         mock_svid.spiffe_id = "spiffe://ex.com/service"
         mock_svid.cert.public_bytes_pem.return_value = "CERT_PEM_SECRET"
         mock_svid.private_key.private_bytes_pem.return_value = "KEY_PEM_SECRET"
-        mock_svid.cert.expires_at = datetime.now(timezone.utc)
+        mock_svid.cert.expires_at = datetime.now(UTC)
         mock_context = MagicMock()
         mock_context.svid_list = [mock_svid]
         mock_api.fetch_x509_context.return_value = mock_context

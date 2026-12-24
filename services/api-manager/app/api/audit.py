@@ -24,14 +24,12 @@ import hashlib
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Optional
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
 
 from prometheus_client import Counter
-
-from ..metrics import get_or_create
-from quart import Blueprint, Response, current_app, g, jsonify, request
-from quart import stream_with_context
+from quart import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
 
 from app.security.audit_chain import (
     AuditEventWriter,
@@ -41,6 +39,7 @@ from app.security.audit_chain import (
 from app.security.scope_enforcement import require_scopes
 
 from ..db.run_db import run_db
+from ..metrics import get_or_create
 from ..models import get_db
 
 log = logging.getLogger(__name__)
@@ -134,9 +133,7 @@ def _mfa_required_for_tenant(tenant_id: str) -> bool:
     lane = current_app.config.get("TENANT_COMPLIANCE_LANE", {}).get(tenant_id)
     if lane is None:
         return False
-    required = current_app.config.get(
-        "COMPLIANCE_LANES_REQUIRING_MFA", DEFAULT_MFA_REQUIRED_LANES
-    )
+    required = current_app.config.get("COMPLIANCE_LANES_REQUIRING_MFA", DEFAULT_MFA_REQUIRED_LANES)
     return lane in required
 
 
@@ -150,7 +147,7 @@ def _request_has_mfa() -> bool:
     return any(m in {"mfa", "totp", "webauthn", "u2f", "hwk"} for m in amr)
 
 
-def _parse_iso8601(value: Optional[str]) -> Optional[datetime]:
+def _parse_iso8601(value: str | None) -> datetime | None:
     if not value:
         return None
     # Accept Z suffix as +00:00
@@ -167,7 +164,7 @@ def _serialize_audit_event(row: Any) -> dict[str, Any]:
     binary doesn't poison JSON streams.
     """
 
-    def _b64(buf: Any) -> Optional[str]:
+    def _b64(buf: Any) -> str | None:
         if buf is None:
             return None
         if isinstance(buf, memoryview):
@@ -210,18 +207,14 @@ def _build_audit_writer(cluster_id: str) -> AuditEventWriter:
     vault_client = current_app.config.get("VAULT_CLIENT")
     signer = None
     if vault_client is not None:
-        signing_key = current_app.config.get(
-            "AUDIT_VAULT_SIGNING_KEY", "gough-audit-chain"
-        )
+        signing_key = current_app.config.get("AUDIT_VAULT_SIGNING_KEY", "gough-audit-chain")
 
         def _signer(record_hash: bytes) -> bytes:
             sig = vault_client.transit_sign(signing_key, record_hash)
             return sig.encode("utf-8") if isinstance(sig, str) else sig
 
         signer = _signer
-    return AuditEventWriter(
-        db_session=get_db(), cluster_id=cluster_id, signer=signer
-    )
+    return AuditEventWriter(db_session=get_db(), cluster_id=cluster_id, signer=signer)
 
 
 # =============================================================================
@@ -263,9 +256,7 @@ async def list_audit_events():
     fmt = args.get("format", "json").lower()
     if fmt not in {"json", "jsonl"}:
         return (
-            jsonify(
-                {"error": "invalid_format", "allowed": ["json", "jsonl"]}
-            ),
+            jsonify({"error": "invalid_format", "allowed": ["json", "jsonl"]}),
             400,
         )
 
@@ -280,15 +271,13 @@ async def list_audit_events():
             jsonify(
                 {
                     "error": "forbidden",
-                    "message": (
-                        "cluster_id filter requires gough.cluster.superadmin"
-                    ),
+                    "message": ("cluster_id filter requires gough.cluster.superadmin"),
                 }
             ),
             403,
         )
 
-    cursor_uuid: Optional[uuid.UUID] = None
+    cursor_uuid: uuid.UUID | None = None
     if cursor:
         try:
             cursor_uuid = uuid.UUID(cursor)
@@ -321,9 +310,7 @@ async def list_audit_events():
         query = query & (db.audit_events.id > str(cursor_uuid))
 
     def _fetch_page() -> Any:
-        return db(query).select(
-            orderby=db.audit_events.id, limitby=(0, page_size + 1)
-        )
+        return db(query).select(orderby=db.audit_events.id, limitby=(0, page_size + 1))
 
     rows = await run_db(_fetch_page)
     has_more = len(rows) > page_size
@@ -381,19 +368,13 @@ async def verify_audit_chain():
 
     cluster_id_label = current_app.config.get("CLUSTER_ID", "unknown")
     if result.get("breaks", 0) > 0:
-        audit_chain_break_total.labels(cluster_id=cluster_id_label).inc(
-            result["breaks"]
-        )
+        audit_chain_break_total.labels(cluster_id=cluster_id_label).inc(result["breaks"])
 
     out = {
         "rows_checked": result["rows_checked"],
         "breaks": result["breaks"],
-        "first_break_id": (
-            str(result["first_break_id"]) if result.get("first_break_id") else None
-        ),
-        "last_break_id": (
-            str(result["last_break_id"]) if result.get("last_break_id") else None
-        ),
+        "first_break_id": (str(result["first_break_id"]) if result.get("first_break_id") else None),
+        "last_break_id": (str(result["last_break_id"]) if result.get("last_break_id") else None),
     }
     return jsonify(out), 200
 
@@ -406,15 +387,11 @@ def _fetch_audit_export_batch(db: Any, last_id: str, batch_size: int) -> list[An
     ``run_db()`` -- see that function's docstring for why.
     """
     return list(
-        db(db.audit_events.id > last_id).select(
-            orderby=db.audit_events.id, limitby=(0, batch_size)
-        )
+        db(db.audit_events.id > last_id).select(orderby=db.audit_events.id, limitby=(0, batch_size))
     )
 
 
-def _sign_export_digest(
-    vault_client: Optional[Any], signing_key: str, digest: bytes
-) -> Any:
+def _sign_export_digest(vault_client: Any | None, signing_key: str, digest: bytes) -> Any:
     """Blocking: Vault-transit-sign the rolling export digest.
 
     Returns ``"unsigned"`` if no Vault client is configured, or a
@@ -432,8 +409,8 @@ def _sign_export_digest(
 async def _stream_audit_events_jsonl(
     db: Any,
     cluster_id_label: str,
-    target_sub: Optional[str],
-    vault_client: Optional[Any],
+    target_sub: str | None,
+    vault_client: Any | None,
     signing_key: str,
     batch_size: int = 500,
 ) -> AsyncIterator[bytes]:
@@ -491,9 +468,7 @@ async def _stream_audit_events_jsonl(
 
     digest = rolling.digest()
 
-    signature = await run_db(
-        lambda: _sign_export_digest(vault_client, signing_key, digest)
-    )
+    signature = await run_db(lambda: _sign_export_digest(vault_client, signing_key, digest))
 
     if isinstance(signature, bytes):
         signature_str = signature.decode("utf-8", errors="replace")
@@ -506,13 +481,11 @@ async def _stream_audit_events_jsonl(
         "digest_b64": base64.b64encode(digest).decode("ascii"),
         "signing_key": signing_key,
         "signature": signature_str,
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(UTC).isoformat(),
         "cluster_id": cluster_id_label,
         "target_sub": target_sub,
     }
-    yield (json.dumps(footer, sort_keys=True, separators=(",", ":")) + "\n").encode(
-        "utf-8"
-    )
+    yield (json.dumps(footer, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
 
 
 @audit_bp.route("/export", methods=["GET"])
@@ -540,17 +513,13 @@ async def export_audit_log():
     mfa_block_required = _mfa_required_for_tenant(tenant_id) and not _request_has_mfa()
     if mfa_block_required:
         return (
-            jsonify(
-                {"error": "mfa_required", "message": "Compliance lane requires MFA"}
-            ),
+            jsonify({"error": "mfa_required", "message": "Compliance lane requires MFA"}),
             401,
         )
 
     target_sub = request.args.get("target_sub")
     cluster_id_label = current_app.config.get("CLUSTER_ID", "unknown")
-    signing_key = current_app.config.get(
-        "AUDIT_EXPORT_SIGNING_KEY", "gough-audit-export"
-    )
+    signing_key = current_app.config.get("AUDIT_EXPORT_SIGNING_KEY", "gough-audit-export")
     vault_client = current_app.config.get("VAULT_CLIENT")
 
     actor_sub = _get_actor_sub()
@@ -570,7 +539,7 @@ async def export_audit_log():
             after={
                 "acting_sub": actor_sub,
                 "target_sub": target_sub,
-                "exported_at": datetime.now(timezone.utc).isoformat(),
+                "exported_at": datetime.now(UTC).isoformat(),
             },
             request_id=request.headers.get("X-Request-Id"),
         )
@@ -586,7 +555,7 @@ async def export_audit_log():
                     "tenant_id": tenant_id,
                     "target_sub": target_sub,
                     "cluster_id": cluster_id_label,
-                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "ts": datetime.now(UTC).isoformat(),
                 }
             ).encode("utf-8")
             nats_client.publish("gough.audit.exported", payload)
@@ -608,9 +577,7 @@ async def export_audit_log():
 
     headers = {
         "Content-Type": "application/x-ndjson",
-        "Content-Disposition": (
-            f'attachment; filename="gough-audit-{cluster_id_label}.jsonl"'
-        ),
+        "Content-Disposition": (f'attachment; filename="gough-audit-{cluster_id_label}.jsonl"'),
     }
     return Response(_async_stream(), headers=headers, status=200)
 

@@ -19,14 +19,13 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional, cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from penguin_dal import Row
 from quart import Blueprint, current_app, g, jsonify, request
 
 from app import metrics as _metrics
-
 from app.security.audit_chain import AuditEventWriter
 from app.security.credentials import (
     CredentialError,
@@ -107,9 +106,7 @@ def _build_audit_writer(cluster_id: uuid.UUID) -> AuditEventWriter:
     vault_client = current_app.config.get("VAULT_CLIENT")
     signer = None
     if vault_client is not None:
-        signing_key = current_app.config.get(
-            "AUDIT_VAULT_SIGNING_KEY", "gough-audit-chain"
-        )
+        signing_key = current_app.config.get("AUDIT_VAULT_SIGNING_KEY", "gough-audit-chain")
 
         def _signer(record_hash: bytes) -> bytes:
             sig = vault_client.transit_sign(signing_key, record_hash)
@@ -129,9 +126,7 @@ def _mfa_required_for_tenant(tenant_id: str) -> bool:
     lane = current_app.config.get("TENANT_COMPLIANCE_LANE", {}).get(tenant_id)
     if lane is None:
         return False
-    required = current_app.config.get(
-        "COMPLIANCE_LANES_REQUIRING_MFA", DEFAULT_MFA_REQUIRED_LANES
-    )
+    required = current_app.config.get("COMPLIANCE_LANES_REQUIRING_MFA", DEFAULT_MFA_REQUIRED_LANES)
     return lane in required
 
 
@@ -146,7 +141,7 @@ def _request_has_mfa() -> bool:
     return any(m in {"mfa", "totp", "webauthn", "u2f", "hwk"} for m in amr)
 
 
-def _enforce_mfa_if_required(tenant_id: str) -> Optional[tuple[Any, int]]:
+def _enforce_mfa_if_required(tenant_id: str) -> tuple[Any, int] | None:
     """Return a 401 response if MFA is required but absent, else None."""
     if _mfa_required_for_tenant(tenant_id) and not _request_has_mfa():
         return (
@@ -171,7 +166,7 @@ def _serialize_joiner_secret(row: Any) -> dict[str, Any]:
     present on the row but MUST NEVER appear in API output. Tests assert
     this contract explicitly.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     revoked = row.revoked_at is not None
     expires_at = row.expires_at
     if revoked:
@@ -181,9 +176,7 @@ def _serialize_joiner_secret(row: Any) -> dict[str, Any]:
     else:
         status = "active"
     expiring_soon = (
-        not revoked
-        and expires_at is not None
-        and expires_at < now + EXPIRING_SOON_WINDOW
+        not revoked and expires_at is not None and expires_at < now + EXPIRING_SOON_WINDOW
     )
     return {
         "id": str(row.id),
@@ -201,9 +194,7 @@ def _serialize_joiner_secret(row: Any) -> dict[str, Any]:
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "rotated_at": row.rotated_at.isoformat() if row.rotated_at else None,
         "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
-        "audit_event_id": (
-            str(row.audit_event_id) if row.audit_event_id else None
-        ),
+        "audit_event_id": (str(row.audit_event_id) if row.audit_event_id else None),
         "status": status,
         "expiring_soon": expiring_soon,
     }
@@ -214,9 +205,7 @@ def _serialize_joiner_secret(row: Any) -> dict[str, Any]:
 # =============================================================================
 
 
-@joiner_secrets_bp.route(
-    "/clusters/<uuid:cluster_id>/joiner-secrets", methods=["GET"]
-)
+@joiner_secrets_bp.route("/clusters/<uuid:cluster_id>/joiner-secrets", methods=["GET"])
 @require_scopes("gough.joiner.read")
 async def list_joiner_secrets(cluster_id: uuid.UUID):
     """List joiner secrets for a cluster (metadata only).
@@ -345,9 +334,7 @@ async def rotate_joiner_secret(cluster_id: uuid.UUID, js_id: uuid.UUID):
             409,
         )
 
-    new_plaintext_provider = current_app.config.get(
-        "JOINER_ROTATE_MATERIAL_PROVIDER"
-    )
+    new_plaintext_provider = current_app.config.get("JOINER_ROTATE_MATERIAL_PROVIDER")
     if new_plaintext_provider is None:
         return (
             jsonify(
@@ -367,7 +354,7 @@ async def rotate_joiner_secret(cluster_id: uuid.UUID, js_id: uuid.UUID):
     actor_sub = _get_actor_sub()
     actor_scope = _get_actor_scope()
     request_id = request.headers.get("X-Request-Id")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Regression: gh-22. The whole transaction (revoke-mark, persist the
     # new secret, refetch) stays in one run_db() closure -- a penguin-dal
@@ -508,7 +495,7 @@ async def revoke_joiner_secret(cluster_id: uuid.UUID, js_id: uuid.UUID):
     if row.revoked_at is not None:
         return jsonify({"error": "already_revoked"}), 409
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     audit_writer = _build_audit_writer(cluster_id)
 
     # Regression: gh-22. Revoke-mark + self-audit-log write is one unit of

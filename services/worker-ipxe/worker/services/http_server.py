@@ -1,17 +1,16 @@
-"""
-HTTP boot server for iPXE scripts, kernels, and cloud-init.
+"""HTTP boot server for iPXE scripts, kernels, and cloud-init.
 
 Provides dynamic iPXE script generation and serves boot images.
 """
 
 import re
-import os
 from urllib.parse import urlparse
-import structlog
-from quart import Quart, request, Response, jsonify
-from hypercorn.config import Config
-from hypercorn.asyncio import serve
+
 import httpx
+import structlog
+from hypercorn.asyncio import serve
+from hypercorn.config import Config
+from quart import Quart, Response, jsonify, request
 
 from worker.config import WorkerConfig
 from worker.enrollment import EnrollmentManager
@@ -26,27 +25,27 @@ def _validate_image_path(image_path: str) -> tuple[bool, str]:
     Returns (is_valid: bool, error_message: str).
     """
     # Check for null bytes
-    if '\x00' in image_path:
+    if "\x00" in image_path:
         return False, "path contains null bytes"
 
     # Reject leading slash (absolute path)
-    if image_path.startswith('/'):
+    if image_path.startswith("/"):
         return False, "path must not start with /"
 
     # Reject backslashes (Windows-style)
-    if '\\' in image_path:
+    if "\\" in image_path:
         return False, "path contains backslashes"
 
     # Check for .. in original form
-    if '..' in image_path:
+    if ".." in image_path:
         return False, "path contains .. traversal"
 
     # Check for URL-encoded traversal attempts (%2e%2e = .., %2f = /)
-    if '%2e%2e' in image_path.lower() or '%2f' in image_path.lower():
+    if "%2e%2e" in image_path.lower() or "%2f" in image_path.lower():
         return False, "path contains URL-encoded traversal"
 
     # Strict allowlist: only [A-Za-z0-9._/-]
-    if not re.match(r'^[A-Za-z0-9._/-]+$', image_path):
+    if not re.match(r"^[A-Za-z0-9._/-]+$", image_path):
         return False, "path contains invalid characters"
 
     return True, ""
@@ -63,19 +62,38 @@ def _validate_presigned_url(presigned_url: str) -> tuple[bool, str]:
         return False, f"invalid URL format: {e}"
 
     # Enforce HTTPS
-    if parsed.scheme not in ('https', 'http'):
+    if parsed.scheme not in ("https", "http"):
         return False, f"URL scheme must be http/https, got {parsed.scheme}"
 
     # Reject localhost/127.0.0.1 and private IP ranges (basic SSRF prevention)
     if parsed.hostname:
         hostname = parsed.hostname.lower()
-        if hostname in ('localhost', '127.0.0.1', '::1') or hostname.startswith('[::1]'):
+        if hostname in ("localhost", "127.0.0.1", "::1") or hostname.startswith("[::1]"):
             return False, "presigned URL points to localhost"
         # Reject private IP ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16)
-        if hostname.startswith(('10.', '172.16.', '172.17.', '172.18.', '172.19.',
-                               '172.20.', '172.21.', '172.22.', '172.23.', '172.24.',
-                               '172.25.', '172.26.', '172.27.', '172.28.', '172.29.',
-                               '172.30.', '172.31.', '192.168.', '169.254.')):
+        if hostname.startswith(
+            (
+                "10.",
+                "172.16.",
+                "172.17.",
+                "172.18.",
+                "172.19.",
+                "172.20.",
+                "172.21.",
+                "172.22.",
+                "172.23.",
+                "172.24.",
+                "172.25.",
+                "172.26.",
+                "172.27.",
+                "172.28.",
+                "172.29.",
+                "172.30.",
+                "172.31.",
+                "192.168.",
+                "169.254.",
+            )
+        ):
             return False, "presigned URL points to private IP range"
 
     return True, ""
@@ -104,8 +122,7 @@ class HTTPBootServer:
 
         @self.app.route("/ipxe/<mac>.ipxe")
         async def ipxe_script(mac: str):
-            """
-            Generate iPXE script for machine by MAC address.
+            """Generate iPXE script for machine by MAC address.
 
             Queries api-manager for machine state and returns appropriate script.
             """
@@ -144,12 +161,13 @@ class HTTPBootServer:
                 return Response(userdata, mimetype="text/cloud-config")
             except Exception as e:
                 logger.error("cloud_init_userdata_error", machine_id=machine_id, error=str(e))
-                return Response(f"#cloud-config\n# Error: {e}\n", mimetype="text/cloud-config", status=500)
+                return Response(
+                    f"#cloud-config\n# Error: {e}\n", mimetype="text/cloud-config", status=500
+                )
 
         @self.app.route("/images/<path:image_path>")
         async def serve_image(image_path: str):
-            """
-            Proxy boot images from storage (MinIO/S3).
+            """Proxy boot images from storage (MinIO/S3).
 
             Validates image_path for traversal attacks and presigned URL for SSRF.
             Avoids exposing storage credentials to booting machines.
@@ -205,8 +223,7 @@ class HTTPBootServer:
 
         @self.app.route("/boot-event", methods=["POST"])
         async def boot_event():
-            """
-            Receive boot event callbacks from machines.
+            """Receive boot event callbacks from machines.
 
             Called by cloud-init during provisioning to report progress.
             """

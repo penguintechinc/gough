@@ -53,11 +53,11 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from prometheus_client import Counter, Gauge
 
@@ -129,7 +129,7 @@ _HOURS_THRESHOLD = 45000
 _TEMP_THRESHOLD = 50
 
 
-def _attr_int(attrs: list[dict[str, Any]], name: str) -> Optional[int]:
+def _attr_int(attrs: list[dict[str, Any]], name: str) -> int | None:
     for a in attrs or []:
         if (a.get("name") or "").lower() == name.lower():
             raw = a.get("raw") or {}
@@ -160,9 +160,7 @@ def detect_warnings(smart: dict[str, Any]) -> list[str]:
 
     attrs = (smart.get("ata_smart_attributes") or {}).get("table") or []
     realloc = _attr_int(attrs, "Reallocated_Sector_Ct")
-    pending = _attr_int(attrs, "Current_Pending_Sector") or _attr_int(
-        attrs, "Pending_Sector_Ct"
-    )
+    pending = _attr_int(attrs, "Current_Pending_Sector") or _attr_int(attrs, "Pending_Sector_Ct")
     temp = _attr_int(attrs, "Temperature_Celsius")
     poh = _attr_int(attrs, "Power_On_Hours")
 
@@ -322,8 +320,7 @@ def _grpc_smartctl_runner(node: Any) -> dict[str, dict[str, Any]]:
 
     db = get_db()
     device_paths = [
-        row.device_path
-        for row in db(db.disks.node_id == node.id).select(db.disks.device_path)
+        row.device_path for row in db(db.disks.node_id == node.id).select(db.disks.device_path)
     ]
     if not device_paths:
         return {}
@@ -349,7 +346,9 @@ def _grpc_smartctl_runner(node: Any) -> dict[str, dict[str, Any]]:
             except grpc.RpcError as exc:
                 logger.warning(
                     "smart_sweeper: ExecCommand RPC failed for node=%s device=%s: %s",
-                    node_id, device_path, exc,
+                    node_id,
+                    device_path,
+                    exc,
                 )
                 DISKS_PROBED.labels(status="error").inc()
                 continue
@@ -358,7 +357,10 @@ def _grpc_smartctl_runner(node: Any) -> dict[str, dict[str, Any]]:
                 logger.warning(
                     "smart_sweeper: smartctl command-line error for node=%s "
                     "device=%s (exit_code=%s): %s",
-                    node_id, device_path, resp.exit_code, resp.output,
+                    node_id,
+                    device_path,
+                    resp.exit_code,
+                    resp.output,
                 )
                 DISKS_PROBED.labels(status="error").inc()
                 continue
@@ -369,7 +371,10 @@ def _grpc_smartctl_runner(node: Any) -> dict[str, dict[str, Any]]:
                 logger.warning(
                     "smart_sweeper: smartctl output for node=%s device=%s was not "
                     "valid JSON (exit_code=%s): %s",
-                    node_id, device_path, resp.exit_code, exc,
+                    node_id,
+                    device_path,
+                    resp.exit_code,
+                    exc,
                 )
                 DISKS_PROBED.labels(status="error").inc()
     finally:
@@ -435,10 +440,10 @@ class SMARTSweeper:
 
     def __init__(
         self,
-        smartctl_runner: Optional[Callable[[Any], dict[str, dict[str, Any]]]] = None,
-        publisher: Optional[Callable[[str, dict[str, Any]], None]] = None,
+        smartctl_runner: Callable[[Any], dict[str, dict[str, Any]]] | None = None,
+        publisher: Callable[[str, dict[str, Any]], None] | None = None,
         leader_lease_module: Any = None,
-        holder_id: Optional[str] = None,
+        holder_id: str | None = None,
     ) -> None:
         self._runner = smartctl_runner or _default_smartctl_runner
         self._publisher = publisher
@@ -484,9 +489,7 @@ class SMARTSweeper:
         """Long-lived sweep loop. Sleeps ``interval_seconds`` between ticks
         regardless of leader status — non-leaders idle-poll cheaply.
         """
-        logger.info(
-            "smart_sweeper: starting run_forever interval=%ss", interval_seconds
-        )
+        logger.info("smart_sweeper: starting run_forever interval=%ss", interval_seconds)
         while True:
             try:
                 self.run_once(ttl=interval_seconds)
@@ -512,14 +515,13 @@ class SMARTSweeper:
                 continue
 
             for device_path, smart_blob in probe.items():
-                row = db(
-                    (db.disks.node_id == node.id)
-                    & (db.disks.device_path == device_path)
-                ).select().first()
+                row = (
+                    db((db.disks.node_id == node.id) & (db.disks.device_path == device_path))
+                    .select()
+                    .first()
+                )
                 if row is None:
-                    logger.debug(
-                        "smart_sweeper: unknown disk %s on node %s", device_path, node.id
-                    )
+                    logger.debug("smart_sweeper: unknown disk %s on node %s", device_path, node.id)
                     continue
                 self._update_disk(db, row, smart_blob, result)
                 result.disks_probed += 1
@@ -527,9 +529,7 @@ class SMARTSweeper:
 
         self._refresh_capacity_metrics(db)
 
-    def _update_disk(
-        self, db: Any, row: Any, smart: dict[str, Any], result: SweepResult
-    ) -> None:
+    def _update_disk(self, db: Any, row: Any, smart: dict[str, Any], result: SweepResult) -> None:
         prior = row.smart_status or "unknown"
         reasons = detect_warnings(smart)
         new_status = derive_status(reasons, smart)
@@ -537,7 +537,7 @@ class SMARTSweeper:
         db(db.disks.id == row.id).update(
             smart_status=new_status,
             smart_attributes_json=smart,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
         )
         db.commit()
 
@@ -552,14 +552,17 @@ class SMARTSweeper:
                 "device_path": row.device_path,
                 "smart_status": new_status,
                 "reasons": reasons,
-                "emitted_at": datetime.now(timezone.utc).isoformat(),
+                "emitted_at": datetime.now(UTC).isoformat(),
             }
             # WARN log alongside the metric/publish below -- the pre-fail/
             # failed transition itself (not just the publish outcome) must
             # be visible in logs without needing a NATS subscriber attached.
             logger.warning(
                 "smart_sweeper: disk %s on node %s transitioned %s -> %s (%s)",
-                row.device_path, int(row.node_id), prior, new_status,
+                row.device_path,
+                int(row.node_id),
+                prior,
+                new_status,
                 ", ".join(reasons) or "no specific reason",
             )
             self._emit_warning(payload)
@@ -605,8 +608,9 @@ def _resolve_publisher() -> Callable[[str, dict[str, Any]], None]:
     otherwise a structured ``logger.info`` so the event is at least visible.
     """
     try:
-        from quart import current_app
         from unittest.mock import MagicMock
+
+        from quart import current_app
 
         nats = getattr(current_app, "nats_client", None)
         if (

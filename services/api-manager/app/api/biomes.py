@@ -21,8 +21,8 @@ import logging
 import os
 import tempfile
 import time
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 import yaml
 from quart import Blueprint, current_app, g, jsonify, request
@@ -46,10 +46,10 @@ from ._helpers import (
     envelope_success,
     err_bad_request,
     err_conflict,
-    err_forbidden,
     err_forbidden_mfa,
     err_internal,
     err_not_found,
+    err_unauthorized,
     err_validation,
     node_effective_tags,
     validate_body,
@@ -195,12 +195,14 @@ def _eval_node_eligibility(db, biome, node) -> EligibilityResult:
 def validate_biome_type(biome_type: str) -> bool:
     """Validate biome type against allowed values."""
     from ..models.ipxe import BIOME_TYPES
+
     return biome_type in BIOME_TYPES
 
 
 def validate_architecture(arch: str) -> bool:
     """Validate architecture against allowed values."""
     from ..models.ipxe import ARCHITECTURES
+
     return arch in ARCHITECTURES or arch == "any"
 
 
@@ -272,7 +274,9 @@ def serialize_biome(biome: object) -> dict:
         "registry_url": _g(biome, "registry_url"),
         "image_digest": _g(biome, "image_digest"),
         "signature_verified": _g(biome, "signature_verified", False),
-        "signing_status": _g(biome, "signing_status", "unsigned" if not _g(biome, "signing_key_id") else "signed"),
+        "signing_status": _g(
+            biome, "signing_status", "unsigned" if not _g(biome, "signing_key_id") else "signed"
+        ),
         "created_at": created_at.isoformat() if created_at else None,
         "updated_at": updated_at.isoformat() if updated_at else None,
     }
@@ -292,7 +296,7 @@ def serialize_biome_group(group: object) -> dict:
     }
 
 
-def validate_cloud_init_yaml(content: str) -> tuple[bool, Optional[str]]:
+def validate_cloud_init_yaml(content: str) -> tuple[bool, str | None]:
     """Validate cloud-init YAML content.
 
     Args:
@@ -366,7 +370,7 @@ _BIOME_PHASES = {"phase1_helper", "phase2_initial", "post_deploy", "always"}
 _WORKLOAD_TYPES = {"lxc", "vm"}
 
 
-def _parse_bool(v: Optional[str]) -> Optional[bool]:
+def _parse_bool(v: str | None) -> bool | None:
     if v is None:
         return None
     return v.strip().lower() in ("true", "1", "yes", "on")
@@ -692,8 +696,11 @@ async def update_biome(biome_id: int):
 
     # Check for name conflict if name is being changed
     if "name" in data and data["name"] != biome.name:
+
         def _check_name_conflict() -> Any:
-            return db((db.biomes.name == data["name"]) & (db.biomes.id != biome_id)).select().first()
+            return (
+                db((db.biomes.name == data["name"]) & (db.biomes.id != biome_id)).select().first()
+            )
 
         existing = await run_db(_check_name_conflict)
         if existing:
@@ -723,21 +730,48 @@ async def update_biome(biome_id: int):
         # Update only provided fields (legacy + M1 extension columns)
         allowed_fields = {
             # legacy
-            "name", "display_name", "description", "biome_type", "version",
-            "category", "snap_name", "snap_channel", "snap_classic",
-            "cloud_init_content", "lxd_image_alias", "lxd_image_url",
-            "lxd_profiles", "is_hypervisor_config", "dependencies",
-            "min_ram_mb", "min_disk_gb", "required_architecture",
-            "is_active", "is_default", "checksum", "size_bytes",
+            "name",
+            "display_name",
+            "description",
+            "biome_type",
+            "version",
+            "category",
+            "snap_name",
+            "snap_channel",
+            "snap_classic",
+            "cloud_init_content",
+            "lxd_image_alias",
+            "lxd_image_url",
+            "lxd_profiles",
+            "is_hypervisor_config",
+            "dependencies",
+            "min_ram_mb",
+            "min_disk_gb",
+            "required_architecture",
+            "is_active",
+            "is_default",
+            "checksum",
+            "size_bytes",
             # M1 extensions
-            "biome_kind", "phase", "workload_type", "lock_to_host",
-            "auto_join_cluster", "upgrade_strategy",
-            "requires_hardware_tags", "prefers_hardware_tags",
-            "forbids_hardware_tags", "storage_requirements_json",
-            "readiness_probe", "emits_joiner_secrets",
-            "joiner_emit_spec", "consumes_joiner_secrets_from",
-            "joiner_consume_spec", "snapshot_schedule_json",
-            "required_interfaces", "signing_key_id", "sbom_url",
+            "biome_kind",
+            "phase",
+            "workload_type",
+            "lock_to_host",
+            "auto_join_cluster",
+            "upgrade_strategy",
+            "requires_hardware_tags",
+            "prefers_hardware_tags",
+            "forbids_hardware_tags",
+            "storage_requirements_json",
+            "readiness_probe",
+            "emits_joiner_secrets",
+            "joiner_emit_spec",
+            "consumes_joiner_secrets_from",
+            "joiner_consume_spec",
+            "snapshot_schedule_json",
+            "required_interfaces",
+            "signing_key_id",
+            "sbom_url",
             "registry_url",
         }
         for fname in allowed_fields:
@@ -815,10 +849,15 @@ async def delete_biome(biome_id: int):
     # ``hasattr`` was always False and this safety check never actually ran).
     in_use_count = 0
     if hasattr(db, "node_egg_assignments"):
+
         def _count_in_use() -> int:
             return db(
                 (db.node_egg_assignments.egg_id == biome_id)
-                & (db.node_egg_assignments.status.belongs(["pending", "deploying", "ready", "draining"]))
+                & (
+                    db.node_egg_assignments.status.belongs(
+                        ["pending", "deploying", "ready", "draining"]
+                    )
+                )
             ).count()
 
         in_use_count = await run_db(_count_in_use)
@@ -833,6 +872,7 @@ async def delete_biome(biome_id: int):
     # ipxe_machines table -- now off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     if hard and hasattr(db, "ipxe_machines"):
+
         def _fetch_biome_machines() -> Any:
             return db(db.ipxe_machines.assigned_biomes.contains(str(biome_id))).select()
 
@@ -895,9 +935,7 @@ async def upload_lxd_image(biome_id: int):
         return jsonify({"error": "Biome not found"}), 404
 
     if biome.biome_type not in ["lxd_container", "lxd_vm"]:
-        return jsonify({
-            "error": "Upload only supported for LXD container/VM biomes"
-        }), 400
+        return jsonify({"error": "Upload only supported for LXD container/VM biomes"}), 400
 
     files = await request.files
     if "file" not in files:
@@ -952,16 +990,18 @@ async def upload_lxd_image(biome_id: int):
     if not ok:
         return jsonify({"error": str(result)}), 500
 
-    return jsonify({
-        "message": "LXD image uploaded successfully",
-        "biome": serialize_biome(result),
-        "upload_details": {
-            "filename": filename,
-            "size_bytes": file_size,
-            "checksum": checksum,
-            "storage_url": storage_url,
-        },
-    }), 200
+    return jsonify(
+        {
+            "message": "LXD image uploaded successfully",
+            "biome": serialize_biome(result),
+            "upload_details": {
+                "filename": filename,
+                "size_bytes": file_size,
+                "checksum": checksum,
+                "storage_url": storage_url,
+            },
+        }
+    ), 200
 
 
 # ============================================================================
@@ -1310,7 +1350,9 @@ async def sign_biome(biome_id: int):
             },
         )
         await run_db(lambda: _mark_signing_failed(db, biome_id, error_message))
-        return err_conflict(f"Biome signing failed: {error_message}", details={"biome_id": biome_id})
+        return err_conflict(
+            f"Biome signing failed: {error_message}", details={"biome_id": biome_id}
+        )
 
     def _apply_signed() -> tuple[bool, Any]:
         try:
@@ -1320,7 +1362,7 @@ async def sign_biome(biome_id: int):
                 image_digest=digest,
                 signature_verified=True,
                 sbom_url=sbom_url,
-                published_at=datetime.now(timezone.utc),
+                published_at=datetime.now(UTC),
             )
             db.commit()
             return True, None
@@ -1370,9 +1412,8 @@ async def upgrade_biome(biome_id: int):
     orchestration asynchronously (canary → batched → all phases).
     Returns 202 with upgrade_run_id for polling.
     """
-    import asyncio
     import uuid
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     raw = await request.get_json(silent=True)
     if raw is None:
@@ -1397,9 +1438,7 @@ async def upgrade_biome(biome_id: int):
     if await feature_enabled(FLAG_BIOME_SIGNING):
         verify_ok, verify_reason = await _verify_biome_before_deploy(biome)
         if not verify_ok:
-            _metrics.biome_signature_verification_failed.labels(
-                environment=_deploy_tier()
-            ).inc()
+            _metrics.biome_signature_verification_failed.labels(environment=_deploy_tier()).inc()
             log.error(
                 "biome.deploy.signature_verification_failed",
                 extra={
@@ -1433,7 +1472,11 @@ async def upgrade_biome(biome_id: int):
             return err_validation(
                 "approval_token is required for k8s/storage upgrades",
                 violations=[
-                    {"field": "approval_token", "code": "missing", "message": "required for biome_kind=k8s|storage"},
+                    {
+                        "field": "approval_token",
+                        "code": "missing",
+                        "message": "required for biome_kind=k8s|storage",
+                    },
                 ],
             )
 
@@ -1467,8 +1510,8 @@ async def upgrade_biome(biome_id: int):
             completed_at=None,
             rollback_reason=None,
             actor_sub=actor_sub,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
         )
 
     run_id = await run_db(_insert_run)
@@ -1522,10 +1565,7 @@ async def _execute_upgrade_orchestration(
     closure spanning the whole multi-phase rollout -- the poll sleeps
     between phases stay plain ``await asyncio.sleep()``, not blocking work.
     """
-    import asyncio
-    from datetime import datetime, timezone
-
-    import aiohttp
+    from datetime import datetime
 
     db = get_db()
     # rollout_plan is either a named strategy string ("auto"/"canary") or an
@@ -1549,35 +1589,39 @@ async def _execute_upgrade_orchestration(
             "upgrade.no_target_nodes",
             extra={"biome_id": biome_id, "run_id": run_id},
         )
-        await run_db(lambda: _update_run(
-            status="failed",
-            phase="canary",
-            completed_at=datetime.now(timezone.utc),
-            rollback_reason="no_target_nodes_available",
-        ))
+        await run_db(
+            lambda: _update_run(
+                status="failed",
+                phase="canary",
+                completed_at=datetime.now(UTC),
+                rollback_reason="no_target_nodes_available",
+            )
+        )
         return
 
-    await run_db(lambda: _update_run(
-        status="running",
-        started_at=datetime.now(timezone.utc),
-        nodes_total=len(target_nodes),
-    ))
+    await run_db(
+        lambda: _update_run(
+            status="running",
+            started_at=datetime.now(UTC),
+            nodes_total=len(target_nodes),
+        )
+    )
 
     # Canary phase
     log.info("upgrade.canary.start", extra={"run_id": run_id, "biome_id": biome_id})
     canary_nodes = target_nodes[:1]
-    canary_ok = await _deploy_and_health_check(
-        canary_nodes, biome_id, target_version, run_id
-    )
+    canary_ok = await _deploy_and_health_check(canary_nodes, biome_id, target_version, run_id)
 
     if not canary_ok:
-        await run_db(lambda: _update_run(
-            status="rolled_back",
-            phase="canary",
-            nodes_failed=len(canary_nodes),
-            completed_at=datetime.now(timezone.utc),
-            rollback_reason="canary_failed",
-        ))
+        await run_db(
+            lambda: _update_run(
+                status="rolled_back",
+                phase="canary",
+                nodes_failed=len(canary_nodes),
+                completed_at=datetime.now(UTC),
+                rollback_reason="canary_failed",
+            )
+        )
         log.info("upgrade.canary.failed", extra={"run_id": run_id, "biome_id": biome_id})
         return
 
@@ -1588,17 +1632,17 @@ async def _execute_upgrade_orchestration(
 
     for i in range(0, len(remaining), batch_size):
         batch = remaining[i : i + batch_size]
-        batch_ok = await _deploy_and_health_check(
-            batch, biome_id, target_version, run_id
-        )
+        batch_ok = await _deploy_and_health_check(batch, biome_id, target_version, run_id)
         if not batch_ok:
-            await run_db(lambda: _update_run(
-                status="failed",
-                phase="batched",
-                nodes_failed=len(batch),
-                completed_at=datetime.now(timezone.utc),
-                rollback_reason="batched_phase_failed",
-            ))
+            await run_db(
+                lambda: _update_run(
+                    status="failed",
+                    phase="batched",
+                    nodes_failed=len(batch),
+                    completed_at=datetime.now(UTC),
+                    rollback_reason="batched_phase_failed",
+                )
+            )
             log.info("upgrade.batched.failed", extra={"run_id": run_id, "biome_id": biome_id})
             return
         completed += len(batch)
@@ -1607,12 +1651,14 @@ async def _execute_upgrade_orchestration(
     # All phase: parallel deploy to any remaining
     log.info("upgrade.all.start", extra={"run_id": run_id, "biome_id": biome_id})
 
-    await run_db(lambda: _update_run(
-        status="completed",
-        phase="done",
-        nodes_completed=len(target_nodes),
-        completed_at=datetime.now(timezone.utc),
-    ))
+    await run_db(
+        lambda: _update_run(
+            status="completed",
+            phase="done",
+            nodes_completed=len(target_nodes),
+            completed_at=datetime.now(UTC),
+        )
+    )
     log.info("upgrade.completed", extra={"run_id": run_id, "biome_id": biome_id})
 
 
@@ -1731,13 +1777,13 @@ async def _deploy_and_health_check(
                         all_healthy = False
                         break
 
-                    node_hostname = node_row.name if hasattr(node_row, "name") else f"node-{node_id}"
+                    node_hostname = (
+                        node_row.name if hasattr(node_row, "name") else f"node-{node_id}"
+                    )
                     url = f"http://{node_hostname}:8080/healthz"
 
                     try:
-                        async with session.get(
-                            url, timeout=aiohttp.ClientTimeout(total=2)
-                        ) as resp:
+                        async with session.get(url, timeout=aiohttp.ClientTimeout(total=2)) as resp:
                             if resp.status != 200:
                                 all_healthy = False
                                 break
@@ -1785,9 +1831,11 @@ async def get_upgrade_run(biome_id: int, run_id: str):
     db = get_db()
 
     def _fetch() -> Any:
-        return db(
-            (db.upgrade_runs.id == run_id) & (db.upgrade_runs.biome_id == biome_id)
-        ).select().first()
+        return (
+            db((db.upgrade_runs.id == run_id) & (db.upgrade_runs.biome_id == biome_id))
+            .select()
+            .first()
+        )
 
     run = await run_db(_fetch)
 
@@ -1883,10 +1931,12 @@ async def list_biome_groups():
 
     groups = await run_db(_fetch)
 
-    return jsonify({
-        "groups": [serialize_biome_group(group) for group in groups],
-        "total": len(groups),
-    }), 200
+    return jsonify(
+        {
+            "groups": [serialize_biome_group(group) for group in groups],
+            "total": len(groups),
+        }
+    ), 200
 
 
 # Attach response model for OpenAPI documentation
@@ -1977,10 +2027,12 @@ async def create_biome_group():
     if not ok:
         return jsonify({"error": str(result)}), 500
 
-    return jsonify({
-        "message": "Biome group created successfully",
-        "group": serialize_biome_group(result),
-    }), 201
+    return jsonify(
+        {
+            "message": "Biome group created successfully",
+            "group": serialize_biome_group(result),
+        }
+    ), 201
 
 
 # Attach models for OpenAPI documentation
@@ -2009,14 +2061,16 @@ async def get_biome_group(group_id: int):
         if not group:
             return None, []
         resolved_biomes: list[dict[str, Any]] = []
-        for biome_ref in (group.biomes or []):
+        for biome_ref in group.biomes or []:
             if isinstance(biome_ref, dict) and "biome_id" in biome_ref:
                 biome = db(db.biomes.id == biome_ref["biome_id"]).select().first()
                 if biome:
-                    resolved_biomes.append({
-                        "order": biome_ref.get("order", 0),
-                        "biome": serialize_biome(biome),
-                    })
+                    resolved_biomes.append(
+                        {
+                            "order": biome_ref.get("order", 0),
+                            "biome": serialize_biome(biome),
+                        }
+                    )
         return group, resolved_biomes
 
     group, resolved_biomes = await run_db(_fetch_group_and_resolve)
@@ -2065,8 +2119,13 @@ async def update_biome_group(group_id: int):
 
     # Check for name conflict if name is being changed
     if "name" in data and data["name"] != group.name:
+
         def _check_name_conflict() -> Any:
-            return db((db.biome_groups.name == data["name"]) & (db.biome_groups.id != group_id)).select().first()
+            return (
+                db((db.biome_groups.name == data["name"]) & (db.biome_groups.id != group_id))
+                .select()
+                .first()
+            )
 
         existing = await run_db(_check_name_conflict)
         if existing:
@@ -2081,7 +2140,7 @@ async def update_biome_group(group_id: int):
         # Regression: gh-22. Per-biome-ID existence loop is a sequence of
         # reads feeding validation -- one run_db() closure, preserving the
         # exact original error precedence/order.
-        def _validate_biomes() -> Optional[dict[str, Any]]:
+        def _validate_biomes() -> dict[str, Any] | None:
             for biome_ref in biomes:
                 if not isinstance(biome_ref, dict) or "biome_id" not in biome_ref:
                     return {"error": "invalid_format"}
@@ -2120,10 +2179,12 @@ async def update_biome_group(group_id: int):
         if not ok:
             return jsonify({"error": str(result)}), 500
 
-        return jsonify({
-            "message": "Biome group updated successfully",
-            "group": serialize_biome_group(result),
-        }), 200
+        return jsonify(
+            {
+                "message": "Biome group updated successfully",
+                "group": serialize_biome_group(result),
+            }
+        ), 200
 
     except Exception as e:
         await run_db(lambda: db.rollback())
@@ -2165,10 +2226,12 @@ async def delete_biome_group(group_id: int):
         return jsonify({"error": "Biome group not found"}), 404
 
     if configs:
-        return jsonify({
-            "error": "Cannot delete biome group that is assigned to boot configs",
-            "configs_count": len(configs),
-        }), 409
+        return jsonify(
+            {
+                "error": "Cannot delete biome group that is assigned to boot configs",
+                "configs_count": len(configs),
+            }
+        ), 409
 
     def _delete_group() -> tuple[bool, Any]:
         try:
@@ -2228,7 +2291,7 @@ async def render_cloud_init():
     # Regression: gh-22. Per-biome-ID fetch loop is a sequence of reads
     # feeding validation/aggregation -- one run_db() closure, preserving
     # the exact original error precedence/order.
-    def _collect_configs() -> tuple[Optional[int], list[str], list[dict[str, Any]]]:
+    def _collect_configs() -> tuple[int | None, list[str], list[dict[str, Any]]]:
         configs: list[str] = []
         biomes_info: list[dict[str, Any]] = []
         for biome_id in biome_ids:
@@ -2238,11 +2301,13 @@ async def render_cloud_init():
 
             if biome.cloud_init_content:
                 configs.append(biome.cloud_init_content)
-                biomes_info.append({
-                    "id": biome.id,
-                    "name": biome.name,
-                    "display_name": biome.display_name,
-                })
+                biomes_info.append(
+                    {
+                        "id": biome.id,
+                        "name": biome.name,
+                        "display_name": biome.display_name,
+                    }
+                )
         return None, configs, biomes_info
 
     missing_biome_id, configs, biomes_info = await run_db(_collect_configs)
@@ -2258,20 +2323,20 @@ async def render_cloud_init():
         configs.append(additional_config)
 
     if not configs:
-        return jsonify({
-            "error": "No cloud-init content found in specified biomes"
-        }), 400
+        return jsonify({"error": "No cloud-init content found in specified biomes"}), 400
 
     try:
         # Merge all configs
         merged_config = merge_cloud_init_configs(configs)
 
-        return jsonify({
-            "message": "Cloud-init configuration rendered successfully",
-            "cloud_init": merged_config,
-            "biomes_merged": biomes_info,
-            "total_biomes": len(biomes_info),
-        }), 200
+        return jsonify(
+            {
+                "message": "Cloud-init configuration rendered successfully",
+                "cloud_init": merged_config,
+                "biomes_merged": biomes_info,
+                "total_biomes": len(biomes_info),
+            }
+        ), 200
 
     except Exception as e:
         log.exception(f"Error rendering cloud-init: {e}")
@@ -2345,16 +2410,18 @@ async def list_deployments():
 
     deployments = []
     for row in deployments_rows:
-        deployments.append({
-            "id": str(row.id),
-            "biome_id": int(row.biome_id),
-            "node_id": int(row.node_id),
-            "phase": int(row.phase),
-            "status": row.status,
-            "logs_url": row.logs_url,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-        })
+        deployments.append(
+            {
+                "id": str(row.id),
+                "biome_id": int(row.biome_id),
+                "node_id": int(row.node_id),
+                "phase": int(row.phase),
+                "status": row.status,
+                "logs_url": row.logs_url,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+        )
 
     return envelope_success(
         {
@@ -2390,16 +2457,18 @@ async def get_deployment(deployment_id: str):
     if not deployment:
         return err_not_found(f"Deployment {deployment_id} not found")
 
-    return envelope_success({
-        "id": str(deployment.id),
-        "biome_id": int(deployment.biome_id),
-        "node_id": int(deployment.node_id),
-        "phase": int(deployment.phase),
-        "status": deployment.status,
-        "logs_url": deployment.logs_url,
-        "created_at": deployment.created_at.isoformat() if deployment.created_at else None,
-        "updated_at": deployment.updated_at.isoformat() if deployment.updated_at else None,
-    })
+    return envelope_success(
+        {
+            "id": str(deployment.id),
+            "biome_id": int(deployment.biome_id),
+            "node_id": int(deployment.node_id),
+            "phase": int(deployment.phase),
+            "status": deployment.status,
+            "logs_url": deployment.logs_url,
+            "created_at": deployment.created_at.isoformat() if deployment.created_at else None,
+            "updated_at": deployment.updated_at.isoformat() if deployment.updated_at else None,
+        }
+    )
 
 
 # ============================================================================
@@ -2412,7 +2481,7 @@ async def _deploy_nats_safe(subject: str, payload: dict, tenant_id: str) -> None
     try:
         from ..clients.nats import NatsClient
 
-        client: Optional[NatsClient] = getattr(g, "nats_client", None)
+        client: NatsClient | None = getattr(g, "nats_client", None)
         if client is None:
             client = getattr(current_app, "nats_client", None)
 
@@ -2479,22 +2548,26 @@ async def get_deployment_logs(deployment_id: str):
 
     logs = []
     for row in logs_rows:
-        logs.append({
-            "id": str(row.id),
-            "deployment_id": str(row.deployment_id),
-            "message": row.message,
-            "level": row.level,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-        })
+        logs.append(
+            {
+                "id": str(row.id),
+                "deployment_id": str(row.deployment_id),
+                "message": row.message,
+                "level": row.level,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+        )
 
     # Apply tail limit
     if len(logs) > tail:
         logs = logs[-tail:]
 
-    return envelope_success({
-        "logs": logs,
-        "deployment_id": str(deployment_id),
-    })
+    return envelope_success(
+        {
+            "logs": logs,
+            "deployment_id": str(deployment_id),
+        }
+    )
 
 
 @biomes_bp.route("/deployments/<string:deployment_id>/cancel", methods=["POST"])
@@ -2523,12 +2596,12 @@ async def cancel_deployment(deployment_id: str):
     if current_status not in ("pending", "in_progress"):
         return err_conflict(
             f"Cannot cancel deployment in status '{current_status}'",
-            details={"status": current_status, "allowed": ["pending", "in_progress"]}
+            details={"status": current_status, "allowed": ["pending", "in_progress"]},
         )
 
     def _cancel() -> tuple[bool, Any]:
         try:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             db(db.deployments.id == deployment_id).update(
                 status="cancelled",
                 updated_at=now,
@@ -2556,11 +2629,13 @@ async def cancel_deployment(deployment_id: str):
         tenant_id=tenant_id,
     )
 
-    return envelope_success({
-        "cancelled": True,
-        "deployment_id": str(deployment_id),
-        "status": "cancelled",
-    })
+    return envelope_success(
+        {
+            "cancelled": True,
+            "deployment_id": str(deployment_id),
+            "status": "cancelled",
+        }
+    )
 
 
 @biomes_bp.route("/render", methods=["POST"])
@@ -2605,7 +2680,7 @@ async def ingest_biome_join_material():
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
         return err_unauthorized("Bearer report bootstrap token required")
-    bearer = auth_header[len("Bearer "):].strip()
+    bearer = auth_header[len("Bearer ") :].strip()
     payload = await request.get_json(silent=True)
     store = get_join_material_store()
     try:

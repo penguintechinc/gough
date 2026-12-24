@@ -1,21 +1,20 @@
 """Extended coverage tests for integration_provisioner.py missed lines."""
 
-import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
-import httpx
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
+import pytest
 from app.workers.integration_provisioner import (
-    IntegrationProvisioner,
-    Credentials,
-    UnsupportedProductError,
-    ProductApiError,
     CredentialMissingError,
+    Credentials,
+    IntegrationProvisioner,
+    ProductApiError,
     ScopeValidationResult,
+    UnsupportedProductError,
     _check_product,
-    _vault_path,
     _load_endpoint,
+    _vault_path,
 )
-from app.clients.vault import VaultError
 
 
 class TestIntegrationProvisionerHelpers:
@@ -305,7 +304,9 @@ class TestIntegrationProvisionerRotate:
                             return_value=failed_validation,
                         ):
                             with patch.object(provisioner, "_revoke_on_product"):
-                                with pytest.raises(ProductApiError, match="Scope validation failed"):
+                                with pytest.raises(
+                                    ProductApiError, match="Scope validation failed"
+                                ):
                                     await provisioner.rotate("tobogganing")
 
     @pytest.mark.asyncio

@@ -247,8 +247,7 @@ def _entitlement_sync(license_key: str) -> int | float:
         stale = _cache_get(cache_key, allow_stale=True)
         if stale is not None:
             log.warning(
-                "License entitlement refresh failed (%s); using last-known "
-                "allowance %s",
+                "License entitlement refresh failed (%s); using last-known allowance %s",
                 exc,
                 stale,
             )
@@ -306,9 +305,7 @@ def _parse_allowance(payload: dict[str, Any]) -> int | float:
     try:
         parsed = int(raw)
     except (TypeError, ValueError):
-        log.warning(
-            "License limits.max_servers %r unparseable; using free-tier limit", raw
-        )
+        log.warning("License limits.max_servers %r unparseable; using free-tier limit", raw)
         return FREE_TIER_NODE_LIMIT
     if parsed < 0:  # -1 = unlimited per the license schema
         return math.inf
@@ -392,9 +389,7 @@ def count_active_nodes(db: Any) -> int:
 
     try:
         if hasattr(db, "cloud_machines"):
-            rows = db(
-                ~db.cloud_machines.status.belongs(tuple(INACTIVE_MACHINE_STATUSES))
-            ).select()
+            rows = db(~db.cloud_machines.status.belongs(tuple(INACTIVE_MACHINE_STATUSES))).select()
             total += sum(1 for row in rows if _machine_is_gough_managed(row))
     except Exception as exc:  # noqa: BLE001
         log.warning("Active cloud machine count failed (counted as 0): %s", exc)

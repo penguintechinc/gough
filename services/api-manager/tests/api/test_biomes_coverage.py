@@ -15,13 +15,10 @@ import importlib
 import json
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -141,7 +138,7 @@ def dal(tmp_path, monkeypatch):
 @pytest.fixture()
 def seed_biomes_varied(dal):
     """Seed 10 biomes with varied kinds, phases, workload_types, and resource constraints."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     biome_ids = []
 
     specs = [
@@ -296,7 +293,7 @@ def seed_biomes_varied(dal):
 @pytest.fixture()
 def seed_nodes_for_eligibility(dal):
     """Seed nodes with varied hardware specs for eligibility testing."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_ids = []
 
     specs = [
@@ -394,9 +391,7 @@ def biomes_app_regular_user(dal, monkeypatch):
                 "amr": [],  # No MFA
             },
         }
-        g.tenant_context = SimpleNamespace(
-            tenant_id="__default__", cross_tenant=False
-        )
+        g.tenant_context = SimpleNamespace(tenant_id="__default__", cross_tenant=False)
 
     return application
 
@@ -432,9 +427,7 @@ def biomes_app_mfa_user(dal, monkeypatch):
                 "amr": ["mfa"],  # Has MFA
             },
         }
-        g.tenant_context = SimpleNamespace(
-            tenant_id="__default__", cross_tenant=False
-        )
+        g.tenant_context = SimpleNamespace(tenant_id="__default__", cross_tenant=False)
 
     return application
 
@@ -445,20 +438,18 @@ def biomes_app_mfa_user(dal, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_filter_by_biome_kind(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_filter_by_biome_kind(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by biome_kind."""
     # Note: biome_kind parameter maps to egg_kind column in the database.
     # The production code has a bug trying to access table.biome_kind which doesn't exist.
     # Mark as xfail until production code is fixed.
-    pytest.skip("Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'")
+    pytest.skip(
+        "Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'"
+    )
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_filter_by_phase(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_filter_by_phase(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by phase."""
     async with biomes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/biomes/?phase=post_deploy")
@@ -470,9 +461,7 @@ async def test_list_biomes_filter_by_phase(
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_filter_by_workload_type(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_filter_by_workload_type(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by workload_type."""
     async with biomes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/biomes/?workload_type=vm")
@@ -484,31 +473,29 @@ async def test_list_biomes_filter_by_workload_type(
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_filter_by_multiple_kinds(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_filter_by_multiple_kinds(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by multiple biome kinds (OR logic)."""
     # Note: biome_kind parameter maps to egg_kind column in the database.
     # The production code has a bug trying to access table.biome_kind which doesn't exist.
     # Mark as xfail until production code is fixed.
-    pytest.skip("Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'")
+    pytest.skip(
+        "Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'"
+    )
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_combined_filters(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_combined_filters(biomes_app_regular_user, seed_biomes_varied):
     """Test combining biome_kind + phase filters."""
     # Note: biome_kind parameter maps to egg_kind column in the database.
     # The production code has a bug trying to access table.biome_kind which doesn't exist.
     # Mark as xfail until production code is fixed.
-    pytest.skip("Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'")
+    pytest.skip(
+        "Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'"
+    )
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_filter_by_lock_to_host(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_filter_by_lock_to_host(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by lock_to_host flag."""
     async with biomes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/biomes/?lock_to_host=true")
@@ -520,9 +507,7 @@ async def test_list_biomes_filter_by_lock_to_host(
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_filter_by_is_default(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_filter_by_is_default(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by is_default flag."""
     async with biomes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/biomes/?is_default=true")
@@ -588,9 +573,7 @@ async def test_eligibility_resource_constraints_insufficient_ram(
     data = resp_data["data"]
     # Should fail due to RAM
     assert data["eligible"] is False
-    assert any(
-        v.get("resource") == "memory_mb" for v in data.get("resource_violations", [])
-    )
+    assert any(v.get("resource") == "memory_mb" for v in data.get("resource_violations", []))
 
 
 @pytest.mark.asyncio
@@ -605,7 +588,10 @@ async def test_eligibility_required_tags_present(
     # Get a biome that requires tpm:2.0 - skip if fixture doesn't provide one
     # The fixture seed_biomes_varied contains biomes with various requirements
     biomes = dal(dal.biomes.id > 0).select()
-    biome = next((b for b in biomes if b.requires_hardware_tags and "tpm:2.0" in b.requires_hardware_tags), None)
+    biome = next(
+        (b for b in biomes if b.requires_hardware_tags and "tpm:2.0" in b.requires_hardware_tags),
+        None,
+    )
     if not biome:
         pytest.skip("Fixture does not contain biome with tpm:2.0 requirement")
     biome_id = biome.id
@@ -630,7 +616,10 @@ async def test_eligibility_forbidden_tags_present(
 
     # Get a biome that forbids tpm:2.0 - skip if fixture doesn't provide one
     biomes = dal(dal.biomes.id > 0).select()
-    biome = next((b for b in biomes if b.forbids_hardware_tags and "tpm:2.0" in b.forbids_hardware_tags), None)
+    biome = next(
+        (b for b in biomes if b.forbids_hardware_tags and "tpm:2.0" in b.forbids_hardware_tags),
+        None,
+    )
     if not biome:
         pytest.skip("Fixture does not contain biome with tpm:2.0 forbid")
     biome_id = biome.id
@@ -674,9 +663,7 @@ async def test_eligibility_node_no_hardware_json(
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_mfa_not_required(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_mfa_not_required(biomes_app_regular_user, seed_biomes_varied):
     """Test that regular list doesn't require MFA."""
     async with biomes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/biomes/")
@@ -699,17 +686,13 @@ async def test_biomes_create_requires_mfa(
             "workload_type": "lxc",
         }
 
-        resp = await client_no_mfa.post(
-            "/api/v1/biomes/", json=body
-        )
+        resp = await client_no_mfa.post("/api/v1/biomes/", json=body)
         # Should be forbidden due to MFA requirement
         assert resp.status_code == 403
 
         # User WITH MFA should succeed (or fail with different error)
         async with biomes_app_mfa_user.test_client() as client_mfa:
-            resp_mfa = await client_mfa.post(
-                "/api/v1/biomes/", json=body
-            )
+            resp_mfa = await client_mfa.post("/api/v1/biomes/", json=body)
             # Should NOT be 403 for MFA
             assert resp_mfa.status_code != 403
 
@@ -741,9 +724,7 @@ async def test_get_biome_not_found(biomes_app_regular_user):
 
 
 @pytest.mark.asyncio
-async def test_get_eligibility_node_not_found(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_get_eligibility_node_not_found(biomes_app_regular_user, seed_biomes_varied):
     """Test eligibility check with non-existent node returns 404."""
     biome_id = seed_biomes_varied[0]
     async with biomes_app_regular_user.test_client() as client:
@@ -752,9 +733,7 @@ async def test_get_eligibility_node_not_found(
 
 
 @pytest.mark.asyncio
-async def test_get_eligibility_biome_not_found(
-    biomes_app_regular_user, seed_nodes_for_eligibility
-):
+async def test_get_eligibility_biome_not_found(biomes_app_regular_user, seed_nodes_for_eligibility):
     """Test eligibility check with non-existent biome returns 404."""
     node_id = seed_nodes_for_eligibility[0]
     async with biomes_app_regular_user.test_client() as client:
@@ -768,20 +747,18 @@ async def test_get_eligibility_biome_not_found(
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_empty_by_kind_filter(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_empty_by_kind_filter(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by non-existent biome_kind returns empty list."""
     # Note: biome_kind parameter maps to egg_kind column in the database.
     # The production code has a bug trying to access table.biome_kind which doesn't exist.
     # Mark as xfail until production code is fixed.
-    pytest.skip("Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'")
+    pytest.skip(
+        "Production code bug: references non-existent column 'biome_kind' instead of 'egg_kind'"
+    )
 
 
 @pytest.mark.asyncio
-async def test_list_biomes_empty_by_phase_filter(
-    biomes_app_regular_user, seed_biomes_varied
-):
+async def test_list_biomes_empty_by_phase_filter(biomes_app_regular_user, seed_biomes_varied):
     """Test filtering by non-existent phase returns validation error."""
     async with biomes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/biomes/?phase=nonexistent_phase_xyz")

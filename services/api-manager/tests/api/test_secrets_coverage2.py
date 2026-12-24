@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import sys
 from types import SimpleNamespace
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from quart import Quart, g
@@ -32,6 +32,7 @@ def secrets_app(monkeypatch):
         del sys.modules["app.api.secrets"]
 
     import app.api.secrets as secrets_mod
+
     secrets_mod = importlib.reload(secrets_mod)
 
     app = Quart(__name__)
@@ -300,7 +301,7 @@ async def test_set_secret_update_existing(secrets_app):
 async def test_set_secret_manager_error(secrets_app):
     """Set secret with manager error should return 500."""
     app, secrets_mod = secrets_app
-    from app.api.secrets import SecretsManagerError, SecretNotFoundError
+    from app.api.secrets import SecretNotFoundError, SecretsManagerError
 
     mock_manager = AsyncMock()
     mock_manager.get_secret.side_effect = SecretNotFoundError("/test/path")

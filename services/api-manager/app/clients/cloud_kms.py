@@ -224,8 +224,7 @@ class CloudKMSClient:
             raise CloudKMSError(f"Azure AD token acquisition failed: {exc}") from exc
 
         url = (
-            f"{self.vault_url}/keys/{self.key_id}/encrypt"
-            f"?api-version={_AZURE_KEYVAULT_API_VERSION}"
+            f"{self.vault_url}/keys/{self.key_id}/encrypt?api-version={_AZURE_KEYVAULT_API_VERSION}"
         )
         headers = {"Authorization": f"Bearer {token}"}
         payload = {

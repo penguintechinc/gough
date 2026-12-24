@@ -7,10 +7,9 @@ where the spec allows it.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-
 
 # ---------------------------------------------------------------------------
 # Discover endpoint
@@ -21,10 +20,10 @@ class NicInfo(BaseModel):
     """NIC descriptor reported by the discovery agent."""
 
     mac: str = Field(..., description="MAC address (colon-separated hex)")
-    speed_mbps: Optional[int] = Field(None, description="Link speed in Mbit/s")
-    pci_slot: Optional[str] = Field(None, description="PCI slot identifier")
+    speed_mbps: int | None = Field(None, description="Link speed in Mbit/s")
+    pci_slot: str | None = Field(None, description="PCI slot identifier")
     is_primary: bool = Field(False, description="True for the provisioning NIC")
-    name: Optional[str] = Field(None, description="Kernel interface name, e.g. eth0")
+    name: str | None = Field(None, description="Kernel interface name, e.g. eth0")
 
 
 class SmartAttribute(BaseModel):
@@ -35,7 +34,7 @@ class SmartAttribute(BaseModel):
     value: int = Field(..., description="Normalised value (0-255)")
     worst: int = Field(..., description="Worst recorded value")
     thresh: int = Field(..., description="Failure threshold")
-    raw_value: Optional[int] = Field(None, description="Raw integer value")
+    raw_value: int | None = Field(None, description="Raw integer value")
 
 
 class NumaTopology(BaseModel):
@@ -58,8 +57,8 @@ class AcceleratorInfo(BaseModel):
     bus_type: str = Field(..., description="pcie|integrated|usb|embedded")
     vendor: str = Field(..., description="nvidia|amd|intel|habana|other")
     model: str = Field(..., description="Human-readable model name")
-    vram_mb: Optional[int] = Field(None, description="VRAM in MiB")
-    pci_address: Optional[str] = Field(None, description="PCI BDF address")
+    vram_mb: int | None = Field(None, description="VRAM in MiB")
+    pci_address: str | None = Field(None, description="PCI BDF address")
 
 
 class DiscoverRequest(BaseModel):
@@ -70,12 +69,8 @@ class DiscoverRequest(BaseModel):
     firmware_type: Literal["bios", "uefi"] = Field(
         ..., description="Firmware type detected by the agent"
     )
-    lshw_json: Optional[dict[str, Any]] = Field(
-        None, description="Full lshw -json output"
-    )
-    lsblk_json: Optional[dict[str, Any]] = Field(
-        None, description="Full lsblk --json output"
-    )
+    lshw_json: dict[str, Any] | None = Field(None, description="Full lshw -json output")
+    lsblk_json: dict[str, Any] | None = Field(None, description="Full lsblk --json output")
     smart_attributes: list[SmartAttribute] = Field(
         default_factory=list,
         description="SMART attributes for each discovered disk",
@@ -84,9 +79,7 @@ class DiscoverRequest(BaseModel):
         default_factory=list,
         description="List of discovered NICs",
     )
-    numa_topology: Optional[NumaTopology] = Field(
-        None, description="NUMA topology from numactl"
-    )
+    numa_topology: NumaTopology | None = Field(None, description="NUMA topology from numactl")
     accelerators: list[AcceleratorInfo] = Field(
         default_factory=list,
         description="GPU / accelerator descriptors",
@@ -102,7 +95,7 @@ class DiscoverResponse(BaseModel):
 
     node_id: int
     state: str
-    spire_join_token: Optional[str]
+    spire_join_token: str | None
     control_tunnel_endpoint: str
     control_tunnel_spiffe_id: str
 
@@ -117,7 +110,7 @@ class NodeListResponse(BaseModel):
 
     nodes: list[dict[str, Any]]
     total: int
-    next_cursor: Optional[str] = None
+    next_cursor: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -132,9 +125,9 @@ class NodePatchRequest(BaseModel):
     the handler enforces that separately.
     """
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    ipv4_static: Optional[str] = Field(None, description="Static IPv4 address")
-    tenant_id: Optional[str] = Field(None, description="Super-admin only: move tenant")
+    name: str | None = Field(None, min_length=1, max_length=255)
+    ipv4_static: str | None = Field(None, description="Static IPv4 address")
+    tenant_id: str | None = Field(None, description="Super-admin only: move tenant")
 
 
 # ---------------------------------------------------------------------------
@@ -157,38 +150,38 @@ class BiomeAssignmentSpec(BaseModel):
     """Biome assignment within a deploy request."""
 
     biome_id: int = Field(..., gt=0)
-    phase: Optional[str] = Field(None)
-    depends_on_biome_instance_id: Optional[int] = Field(None)
+    phase: str | None = Field(None)
+    depends_on_biome_instance_id: int | None = Field(None)
 
-    @model_validator(mode='before')
+    @model_validator(mode="before")
     @classmethod
     def _remap_egg_fields(cls, data: Any) -> Any:
         """Backward-compat: accept egg_id and remap to biome_id."""
-        if isinstance(data, dict) and 'egg_id' in data and 'biome_id' not in data:
+        if isinstance(data, dict) and "egg_id" in data and "biome_id" not in data:
             data = dict(data)
-            data['biome_id'] = data.pop('egg_id')
+            data["biome_id"] = data.pop("egg_id")
         return data
 
 
 class DeployRequest(BaseModel):
     """Body for POST /api/v1/nodes/{id}/deploy."""
 
-    plan_id: Optional[int] = Field(None, description="Optional existing plan ID to reuse")
+    plan_id: int | None = Field(None, description="Optional existing plan ID to reuse")
     biome_assignments: list[BiomeAssignmentSpec] = Field(
         ..., min_length=1, description="Biomes to assign"
     )
-    disk_plan: Optional[dict[str, Any]] = Field(
+    disk_plan: dict[str, Any] | None = Field(
         None, description="Disk partitioning/filesystem plan JSON"
     )
-    reason: Optional[str] = Field(None, max_length=1024)
+    reason: str | None = Field(None, max_length=1024)
 
-    @model_validator(mode='before')
+    @model_validator(mode="before")
     @classmethod
     def _remap_egg_assignments(cls, data: Any) -> Any:
         """Backward-compat: accept egg_assignments and remap to biome_assignments."""
-        if isinstance(data, dict) and 'egg_assignments' in data and 'biome_assignments' not in data:
+        if isinstance(data, dict) and "egg_assignments" in data and "biome_assignments" not in data:
             data = dict(data)
-            data['biome_assignments'] = data.pop('egg_assignments')
+            data["biome_assignments"] = data.pop("egg_assignments")
         return data
 
     @field_validator("biome_assignments", mode="before")
@@ -207,7 +200,7 @@ class DeployRequest(BaseModel):
 class EvacuateRequest(BaseModel):
     """Body for POST /api/v1/nodes/{id}/evacuate."""
 
-    reason: Optional[str] = Field(None, max_length=1024)
+    reason: str | None = Field(None, max_length=1024)
     force: bool = Field(False, description="Bypass safety-envelope check (audit-logged)")
 
 
@@ -225,14 +218,14 @@ class NodeEventRequest(BaseModel):
     """
 
     stage: str = Field(
-        ..., min_length=1, max_length=255,
+        ...,
+        min_length=1,
+        max_length=255,
         description="Machine-readable stage identifier, e.g. 'disk_partition_start'",
     )
     message: str = Field(..., min_length=1, max_length=4096)
-    progress_pct: Optional[int] = Field(
-        None, ge=0, le=100, description="0–100 completion percentage"
-    )
-    timestamp: Optional[str] = Field(
+    progress_pct: int | None = Field(None, ge=0, le=100, description="0–100 completion percentage")
+    timestamp: str | None = Field(
         None, description="RFC 3339 timestamp; defaults to server time if omitted"
     )
 

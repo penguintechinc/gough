@@ -3,12 +3,11 @@
 Covers cert pinning verification, fingerprint normalization, and env flag gating.
 """
 
+from unittest.mock import patch
+
 import pytest
-import os
-from unittest.mock import Mock, patch
 from worker.services.power_manager import (
     BMCCredentials,
-    _get_bmc_cert_fingerprint,
     _normalize_fingerprint,
     _verify_bmc_cert,
 )
@@ -107,7 +106,10 @@ class TestBMCCertVerification:
         with patch("worker.services.power_manager._get_bmc_cert_fingerprint") as mock_get:
             mock_get.side_effect = RuntimeError("TLS handshake failed")
             with pytest.raises(RuntimeError) as exc_info:
-                _verify_bmc_cert("192.168.1.1", "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99")
+                _verify_bmc_cert(
+                    "192.168.1.1",
+                    "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+                )
             assert "handshake" in str(exc_info.value).lower()
 
 

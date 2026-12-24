@@ -4,14 +4,14 @@ Provides JWT-based authentication for Quart backend with PyDAL datastore.
 Handles user login, logout, token refresh, and password reset flows.
 """
 
-from quart import Blueprint, request, jsonify, current_app, make_response
-from datetime import UTC, datetime, timedelta
-from typing import Any, cast
-import bcrypt
 import secrets
+from datetime import UTC, datetime, timedelta
 from functools import wraps
+from typing import Any, cast
 
+import bcrypt
 from penguin_aaa.authn.types import Claims
+from quart import Blueprint, current_app, jsonify, make_response, request
 
 from ..db.run_db import run_db
 from ..middleware import (
@@ -23,8 +23,7 @@ from ..middleware import (
 from ..models import get_db
 from ..security.admin_bootstrap import AdminBootstrapError, check_password_strength
 from ..security.scope_policy import _expand_roles_to_scopes
-from ..security_datastore import PyDALUser, PyDALRole
-
+from ..security_datastore import PyDALRole, PyDALUser
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -49,16 +48,28 @@ def _set_auth_cookies(response: Any, access_token: str, refresh_token: str) -> N
     secure = cookies_are_secure(current_app.config)
     csrf_token = secrets.token_urlsafe(32)
     response.set_cookie(
-        COOKIE_ACCESS_NAME, access_token, path="/",
-        secure=secure, httponly=True, samesite="Lax",
+        COOKIE_ACCESS_NAME,
+        access_token,
+        path="/",
+        secure=secure,
+        httponly=True,
+        samesite="Lax",
     )
     response.set_cookie(
-        COOKIE_REFRESH_NAME, refresh_token, path=_REFRESH_COOKIE_PATH,
-        secure=secure, httponly=True, samesite="Lax",
+        COOKIE_REFRESH_NAME,
+        refresh_token,
+        path=_REFRESH_COOKIE_PATH,
+        secure=secure,
+        httponly=True,
+        samesite="Lax",
     )
     response.set_cookie(
-        COOKIE_CSRF_NAME, csrf_token, path="/",
-        secure=secure, httponly=False, samesite="Lax",
+        COOKIE_CSRF_NAME,
+        csrf_token,
+        path="/",
+        secure=secure,
+        httponly=False,
+        samesite="Lax",
     )
 
 
@@ -66,14 +77,25 @@ def _clear_auth_cookies(response: Any) -> None:
     """Clear all three browser auth cookies (logout)."""
     secure = cookies_are_secure(current_app.config)
     response.delete_cookie(
-        COOKIE_ACCESS_NAME, path="/", secure=secure, httponly=True, samesite="Lax",
+        COOKIE_ACCESS_NAME,
+        path="/",
+        secure=secure,
+        httponly=True,
+        samesite="Lax",
     )
     response.delete_cookie(
-        COOKIE_REFRESH_NAME, path=_REFRESH_COOKIE_PATH,
-        secure=secure, httponly=True, samesite="Lax",
+        COOKIE_REFRESH_NAME,
+        path=_REFRESH_COOKIE_PATH,
+        secure=secure,
+        httponly=True,
+        samesite="Lax",
     )
     response.delete_cookie(
-        COOKIE_CSRF_NAME, path="/", secure=secure, httponly=False, samesite="Lax",
+        COOKIE_CSRF_NAME,
+        path="/",
+        secure=secure,
+        httponly=False,
+        samesite="Lax",
     )
 
 
@@ -145,11 +167,15 @@ def verify_refresh_token(user_id: int, token_value: str) -> bool:
     db = get_db()
 
     # Find token record
-    token_record = db(
-        (db.auth_refresh_tokens.user_id == user_id)
-        & (db.auth_refresh_tokens.revoked == False)
-        & (db.auth_refresh_tokens.expires_at > datetime.utcnow())
-    ).select().first()
+    token_record = (
+        db(
+            (db.auth_refresh_tokens.user_id == user_id)
+            & (db.auth_refresh_tokens.revoked == False)
+            & (db.auth_refresh_tokens.expires_at > datetime.utcnow())
+        )
+        .select()
+        .first()
+    )
 
     if not token_record:
         return False
@@ -164,8 +190,7 @@ def revoke_refresh_token(user_id: int, token_value: str) -> bool:
 
     # Find and mark as revoked
     updated = db(
-        (db.auth_refresh_tokens.user_id == user_id)
-        & (db.auth_refresh_tokens.revoked == False)
+        (db.auth_refresh_tokens.user_id == user_id) & (db.auth_refresh_tokens.revoked == False)
     ).update(revoked=True)
     db.commit()
 
@@ -181,6 +206,7 @@ def require_auth(f):
     ``request.user`` for handlers that read it. A request that reached here
     without validated claims is rejected 401.
     """
+
     @wraps(f)
     async def decorated_function(*args, **kwargs):
         scope = cast("dict[str, Any]", request.scope)
@@ -220,6 +246,7 @@ def require_auth(f):
 
 def require_role(*roles):
     """Decorator to require specific roles."""
+
     def decorator(f):
         @wraps(f)
         async def decorated_function(*args, **kwargs):
@@ -314,22 +341,27 @@ async def login():
     # Build response. Tokens stay in the JSON body (CLI/service clients);
     # HttpOnly cookies are ALSO set for browser clients (regression: security
     # audit 2026-09-22 -- closes the localStorage/XSS exfiltration gap).
-    response = await make_response(jsonify({
-        "access_token": token_set.access_token,
-        "id_token": token_set.id_token,
-        "refresh_token": refresh_token,
-        "token_type": "Bearer",
-        "expires_in": token_set.expires_in,
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "roles": [r.name for r in user.roles],
-            # Clients must route to change-password while this is true; every
-            # other authenticated route answers 403 password_change_required.
-            "must_change_password": bool(user_row.must_change_password),
-        },
-    }), 200)
+    response = await make_response(
+        jsonify(
+            {
+                "access_token": token_set.access_token,
+                "id_token": token_set.id_token,
+                "refresh_token": refresh_token,
+                "token_type": "Bearer",
+                "expires_in": token_set.expires_in,
+                "user": {
+                    "id": user.id,
+                    "email": user.email,
+                    "full_name": user.full_name,
+                    "roles": [r.name for r in user.roles],
+                    # Clients must route to change-password while this is true; every
+                    # other authenticated route answers 403 password_change_required.
+                    "must_change_password": bool(user_row.must_change_password),
+                },
+            }
+        ),
+        200,
+    )
     _set_auth_cookies(response, token_set.access_token, refresh_token)
     return response
 
@@ -400,13 +432,18 @@ async def refresh():
     # Mint a fresh ES256 access/id token set (no DB).
     token_set = _mint_token_set(user_row, roles)
 
-    response = await make_response(jsonify({
-        "access_token": token_set.access_token,
-        "id_token": token_set.id_token,
-        "refresh_token": new_refresh,
-        "token_type": "Bearer",
-        "expires_in": token_set.expires_in,
-    }), 200)
+    response = await make_response(
+        jsonify(
+            {
+                "access_token": token_set.access_token,
+                "id_token": token_set.id_token,
+                "refresh_token": new_refresh,
+                "token_type": "Bearer",
+                "expires_in": token_set.expires_in,
+            }
+        ),
+        200,
+    )
     _set_auth_cookies(response, token_set.access_token, new_refresh)
     return response
 
@@ -420,18 +457,14 @@ async def logout():
         200: Success message
     """
     data = await request.get_json() or {}
-    refresh_token = data.get("refresh_token", "") or request.cookies.get(
-        COOKIE_REFRESH_NAME, ""
-    )
+    refresh_token = data.get("refresh_token", "") or request.cookies.get(COOKIE_REFRESH_NAME, "")
 
     if refresh_token:
         # Revoke the refresh token. Regression: gh-22. Off the event loop
         # via run_db() instead of blocking the request coroutine inline.
         await run_db(lambda: revoke_refresh_token(request.user.id, refresh_token))
 
-    response = await make_response(
-        jsonify({"message": "Logged out successfully"}), 200
-    )
+    response = await make_response(jsonify({"message": "Logged out successfully"}), 200)
     _clear_auth_cookies(response)
     return response
 
@@ -447,15 +480,17 @@ async def get_current_user():
     """
     user = request.user
 
-    return jsonify({
-        "id": user.id,
-        "email": user.email,
-        "full_name": user.full_name,
-        "active": user.active,
-        "roles": [r.name for r in user.roles],
-        "login_count": user.login_count,
-        "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
-    }), 200
+    return jsonify(
+        {
+            "id": user.id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "active": user.active,
+            "roles": [r.name for r in user.roles],
+            "login_count": user.login_count,
+            "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+        }
+    ), 200
 
 
 @auth_bp.route("/change-password", methods=["POST"])
@@ -516,8 +551,7 @@ async def change_password():
 
     def _apply_password_change() -> int:
         updated = db(
-            (db.auth_user.id == user_row.id)
-            & (db.auth_user.password == user_row.password)
+            (db.auth_user.id == user_row.id) & (db.auth_user.password == user_row.password)
         ).update(
             password=new_hash,
             must_change_password=False,

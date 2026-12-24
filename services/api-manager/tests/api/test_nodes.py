@@ -15,13 +15,12 @@ import importlib
 import json
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -161,7 +160,7 @@ def dal(tmp_path, monkeypatch):
 @pytest.fixture()
 def seed_node(dal):
     """Insert a node in 'probed' state for tenant 'acme'."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_id = int(
         dal.nodes.insert(
             tenant_id="acme",
@@ -334,9 +333,7 @@ def _discover_payload(**overrides) -> dict:
         "dmi_uuid": str(uuid.uuid4()),
         "primary_nic_mac": "de:ad:be:ef:00:01",
         "firmware_type": "uefi",
-        "nics": [
-            {"mac": "de:ad:be:ef:00:01", "is_primary": True}
-        ],
+        "nics": [{"mac": "de:ad:be:ef:00:01", "is_primary": True}],
         "hardware_tags": ["cpu:cores:4", "mem:total-gb:16"],
     }
     base.update(overrides)
@@ -367,10 +364,13 @@ class TestDiscover:
         mock_principal = MagicMock()
         mock_principal.sub = "bootstrap:de:ad:be:ef:00:01"
 
-        with mpatch(
-            "app.security.credentials.validate_one_time_bootstrap_token",
-            return_value=mock_principal,
-        ), mpatch("app.clients.spire.SpireClient.register_workload", return_value="entry-123"):
+        with (
+            mpatch(
+                "app.security.credentials.validate_one_time_bootstrap_token",
+                return_value=mock_principal,
+            ),
+            mpatch("app.clients.spire.SpireClient.register_workload", return_value="entry-123"),
+        ):
             async with nodes_app.test_client() as client:
                 resp = await _post_discover(client, _discover_payload())
 
@@ -400,21 +400,21 @@ class TestDiscover:
         """
         import app.api.nodes as nodes_mod
 
-        monkeypatch.setattr(
-            nodes_mod, "feature_enabled", AsyncMock(return_value=True)
-        )
+        monkeypatch.setattr(nodes_mod, "feature_enabled", AsyncMock(return_value=True))
         mock_principal = MagicMock()
         mock_principal.sub = "bootstrap:de:ad:be:ef:00:01"
 
-        with patch(
-            "app.security.credentials.validate_one_time_bootstrap_token",
-            return_value=mock_principal,
-        ), patch(
-            "app.clients.spire.SpireClient.register_workload", return_value="entry-789"
-        ), patch(
-            "app.clients.spire.SpireClient.generate_join_token",
-            return_value="real-spire-join-token",
-        ) as mock_gen:
+        with (
+            patch(
+                "app.security.credentials.validate_one_time_bootstrap_token",
+                return_value=mock_principal,
+            ),
+            patch("app.clients.spire.SpireClient.register_workload", return_value="entry-789"),
+            patch(
+                "app.clients.spire.SpireClient.generate_join_token",
+                return_value="real-spire-join-token",
+            ) as mock_gen,
+        ):
             async with nodes_app.test_client() as client:
                 resp = await _post_discover(client, _discover_payload())
 
@@ -433,25 +433,23 @@ class TestDiscover:
         import app.api.nodes as nodes_mod
         from app.clients.spire import SpireJoinTokenFailed
 
-        monkeypatch.setattr(
-            nodes_mod, "feature_enabled", AsyncMock(return_value=True)
-        )
+        monkeypatch.setattr(nodes_mod, "feature_enabled", AsyncMock(return_value=True))
         mock_principal = MagicMock()
         mock_principal.sub = "bootstrap:de:ad:be:ef:00:02"
 
-        with patch(
-            "app.security.credentials.validate_one_time_bootstrap_token",
-            return_value=mock_principal,
-        ), patch(
-            "app.clients.spire.SpireClient.register_workload", return_value="entry-999"
-        ), patch(
-            "app.clients.spire.SpireClient.generate_join_token",
-            side_effect=SpireJoinTokenFailed("spire-server unreachable"),
+        with (
+            patch(
+                "app.security.credentials.validate_one_time_bootstrap_token",
+                return_value=mock_principal,
+            ),
+            patch("app.clients.spire.SpireClient.register_workload", return_value="entry-999"),
+            patch(
+                "app.clients.spire.SpireClient.generate_join_token",
+                side_effect=SpireJoinTokenFailed("spire-server unreachable"),
+            ),
         ):
             async with nodes_app.test_client() as client:
-                resp = await _post_discover(
-                    client, _discover_payload(dmi_uuid=str(uuid.uuid4()))
-                )
+                resp = await _post_discover(client, _discover_payload(dmi_uuid=str(uuid.uuid4())))
 
         assert resp.status_code == 201
         data = await _json(resp)
@@ -519,7 +517,7 @@ class TestDiscover:
         from unittest.mock import patch as mpatch
 
         # Pre-insert a node with the same dmi_uuid but different MAC
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.nodes.insert(
             tenant_id="__default__",
             name="old-node",
@@ -534,10 +532,13 @@ class TestDiscover:
         mock_principal = MagicMock()
         mock_principal.sub = "bootstrap:conflict"
 
-        with mpatch(
-            "app.security.credentials.validate_one_time_bootstrap_token",
-            return_value=mock_principal,
-        ), mpatch("app.clients.spire.SpireClient.register_workload", return_value="e-456"):
+        with (
+            mpatch(
+                "app.security.credentials.validate_one_time_bootstrap_token",
+                return_value=mock_principal,
+            ),
+            mpatch("app.clients.spire.SpireClient.register_workload", return_value="e-456"),
+        ):
             async with nodes_app.test_client() as client:
                 resp = await _post_discover(
                     client,
@@ -587,10 +588,9 @@ class TestListNodes:
     @pytest.mark.asyncio
     async def test_list_filters_by_state(self, nodes_app, dal, seed_node):
         """Only probed nodes returned when state=probed."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.nodes.insert(
-            tenant_id="acme", name="ready-node", state="ready",
-            created_at=now, updated_at=now
+            tenant_id="acme", name="ready-node", state="ready", created_at=now, updated_at=now
         )
         dal.commit()
 
@@ -645,11 +645,14 @@ class TestListNodes:
     @pytest.mark.asyncio
     async def test_list_pagination_cursor(self, nodes_app, dal):
         """Cursor returned when results exceed page_size=1."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i in range(3):
             dal.nodes.insert(
-                tenant_id="acme", name=f"paged-node-{i}", state="probed",
-                created_at=now, updated_at=now
+                tenant_id="acme",
+                name=f"paged-node-{i}",
+                state="probed",
+                created_at=now,
+                updated_at=now,
             )
         dal.commit()
 
@@ -699,11 +702,14 @@ class TestGetNode:
     @pytest.mark.asyncio
     async def test_get_wrong_tenant(self, nodes_app, dal):
         """Node belonging to a different tenant returns 404 for isolation."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         other_node_id = int(
             dal.nodes.insert(
-                tenant_id="other-tenant", name="other-node", state="probed",
-                created_at=now, updated_at=now
+                tenant_id="other-tenant",
+                name="other-node",
+                state="probed",
+                created_at=now,
+                updated_at=now,
             )
         )
         dal.commit()
@@ -753,10 +759,9 @@ class TestPatchNode:
     @pytest.mark.asyncio
     async def test_patch_name_collision(self, nodes_app, dal, seed_node):
         """409 when the new name is already taken by another node."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.nodes.insert(
-            tenant_id="acme", name="collision-name", state="new",
-            created_at=now, updated_at=now
+            tenant_id="acme", name="collision-name", state="new", created_at=now, updated_at=now
         )
         dal.commit()
 
@@ -959,9 +964,7 @@ class TestDeployNodePlanCompilerWiring:
         """Default (flag OFF): compiler is never invoked; prior M1 note/flags."""
         import app.api.nodes as nodes_mod
 
-        monkeypatch.setattr(
-            nodes_mod, "feature_enabled", AsyncMock(return_value=False)
-        )
+        monkeypatch.setattr(nodes_mod, "feature_enabled", AsyncMock(return_value=False))
         async with nodes_app.test_client() as client:
             resp = await client.post(
                 f"/api/v1/nodes/{seed_node}/deploy",
@@ -982,9 +985,7 @@ class TestDeployNodePlanCompilerWiring:
         import app.api.nodes as nodes_mod
         from app.workers.plan_compiler import CompiledPlan
 
-        monkeypatch.setattr(
-            nodes_mod, "feature_enabled", AsyncMock(return_value=True)
-        )
+        monkeypatch.setattr(nodes_mod, "feature_enabled", AsyncMock(return_value=True))
         fake_plan = CompiledPlan(
             plan_id="0199-fake-plan-uuid",
             biome_order=[seed_egg],
@@ -1023,9 +1024,7 @@ class TestDeployNodePlanCompilerWiring:
         import app.api.nodes as nodes_mod
         from app.workers.plan_compiler import PlanCompilationError, PlanValidationError
 
-        monkeypatch.setattr(
-            nodes_mod, "feature_enabled", AsyncMock(return_value=True)
-        )
+        monkeypatch.setattr(nodes_mod, "feature_enabled", AsyncMock(return_value=True))
         error = PlanValidationError(code="node_not_found", message="boom")
         with patch(
             "app.workers.plan_compiler.PlanCompiler.compile",
@@ -1306,7 +1305,7 @@ class TestGetNodeTags:
 
     @pytest.mark.asyncio
     async def test_get_tags_includes_operator_tags(self, nodes_app, dal, seed_node):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.node_tags_operator.insert(
             node_id=seed_node,
             tenant_id="acme",
@@ -1344,11 +1343,15 @@ class TestPatchNodeTags:
 
     @pytest.mark.asyncio
     async def test_remove_operator_tag(self, nodes_app, dal, seed_node):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.node_tags_operator.insert(
-            node_id=seed_node, tenant_id="acme",
-            tag_key="remove-me", tag_value="yes",
-            provenance="operator", set_by_actor_sub="tester", set_at=now,
+            node_id=seed_node,
+            tenant_id="acme",
+            tag_key="remove-me",
+            tag_value="yes",
+            provenance="operator",
+            set_by_actor_sub="tester",
+            set_at=now,
         )
         dal.commit()
 
@@ -1426,10 +1429,14 @@ class TestLegacyEggAssignment:
     @pytest.mark.asyncio
     async def test_assign_egg_conflict(self, nodes_app, seed_node, seed_egg, dal):
         """409 when the biome is already assigned and active."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.node_egg_assignments.insert(
-            node_id=seed_node, egg_id=seed_egg, tenant_id="acme",
-            phase="post_deploy", status="pending", assigned_at=now,
+            node_id=seed_node,
+            egg_id=seed_egg,
+            tenant_id="acme",
+            phase="post_deploy",
+            status="pending",
+            assigned_at=now,
         )
         dal.commit()
 
@@ -1442,10 +1449,14 @@ class TestLegacyEggAssignment:
 
     @pytest.mark.asyncio
     async def test_list_eggs_for_node(self, nodes_app, seed_node, seed_egg, dal):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.node_egg_assignments.insert(
-            node_id=seed_node, egg_id=seed_egg, tenant_id="acme",
-            phase="post_deploy", status="pending", assigned_at=now,
+            node_id=seed_node,
+            egg_id=seed_egg,
+            tenant_id="acme",
+            phase="post_deploy",
+            status="pending",
+            assigned_at=now,
         )
         dal.commit()
 
@@ -1462,20 +1473,28 @@ class TestLegacyEggAssignment:
 
     @pytest.mark.asyncio
     async def test_unassign_egg(self, nodes_app, seed_node, seed_egg, dal):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.node_egg_assignments.insert(
-            node_id=seed_node, egg_id=seed_egg, tenant_id="acme",
-            phase="post_deploy", status="ready", assigned_at=now,
+            node_id=seed_node,
+            egg_id=seed_egg,
+            tenant_id="acme",
+            phase="post_deploy",
+            status="ready",
+            assigned_at=now,
         )
         dal.commit()
 
         async with nodes_app.test_client() as client:
             resp = await client.delete(f"/api/v1/nodes/{seed_node}/biomes/{seed_egg}")
         assert resp.status_code == 202
-        row = dal(
-            (dal.node_egg_assignments.node_id == seed_node)
-            & (dal.node_egg_assignments.egg_id == seed_egg)
-        ).select().first()
+        row = (
+            dal(
+                (dal.node_egg_assignments.node_id == seed_node)
+                & (dal.node_egg_assignments.egg_id == seed_egg)
+            )
+            .select()
+            .first()
+        )
         assert row.status == "draining"
 
     @pytest.mark.asyncio
@@ -1509,7 +1528,7 @@ class TestDiscoverEdgeCases:
         """Identity conflict when MAC changes but DMI UUID is the same."""
         from unittest.mock import patch as mpatch
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # Insert existing node with same dmi_uuid but different MAC
         dal.nodes.insert(
             tenant_id="__default__",
@@ -1525,10 +1544,13 @@ class TestDiscoverEdgeCases:
         mock_principal = MagicMock()
         mock_principal.sub = "bootstrap:new-mac"
 
-        with mpatch(
-            "app.security.credentials.validate_one_time_bootstrap_token",
-            return_value=mock_principal,
-        ), mpatch("app.clients.spire.SpireClient.register_workload", return_value="e-789"):
+        with (
+            mpatch(
+                "app.security.credentials.validate_one_time_bootstrap_token",
+                return_value=mock_principal,
+            ),
+            mpatch("app.clients.spire.SpireClient.register_workload", return_value="e-789"),
+        ):
             async with nodes_app.test_client() as client:
                 resp = await _post_discover(
                     client,
@@ -1550,13 +1572,15 @@ class TestListNodesCursorPagination:
     @pytest.mark.asyncio
     async def test_list_with_valid_cursor_filters_results(self, nodes_app, dal):
         """Valid cursor is accepted and applied."""
-        import base64
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i in range(5):
             dal.nodes.insert(
-                tenant_id="acme", name=f"cursor-node-{i}", state="probed",
-                created_at=now, updated_at=now,
+                tenant_id="acme",
+                name=f"cursor-node-{i}",
+                state="probed",
+                created_at=now,
+                updated_at=now,
             )
         dal.commit()
 
@@ -1686,11 +1710,14 @@ class TestDecommissionEdgeCases:
     @pytest.mark.asyncio
     async def test_decommission_wrong_tenant(self, nodes_app, dal):
         """404 when node belongs to different tenant."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         other_id = int(
             dal.nodes.insert(
-                tenant_id="other-tenant", name="other-node", state="probed",
-                created_at=now, updated_at=now,
+                tenant_id="other-tenant",
+                name="other-node",
+                state="probed",
+                created_at=now,
+                updated_at=now,
             )
         )
         dal.commit()
@@ -1709,11 +1736,14 @@ class TestGetNodeTagsEdgeCases:
     @pytest.mark.asyncio
     async def test_get_tags_wrong_tenant(self, nodes_app, dal):
         """404 when node belongs to a different tenant (isolation)."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         other_id = int(
             dal.nodes.insert(
-                tenant_id="wrong-tenant", name="other-tags-node", state="probed",
-                created_at=now, updated_at=now,
+                tenant_id="wrong-tenant",
+                name="other-tags-node",
+                state="probed",
+                created_at=now,
+                updated_at=now,
             )
         )
         dal.commit()
@@ -1729,11 +1759,14 @@ class TestPatchNodeTagsEdgeCases:
     @pytest.mark.asyncio
     async def test_patch_tags_wrong_tenant(self, nodes_app, dal):
         """404 when node belongs to a different tenant."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         other_id = int(
             dal.nodes.insert(
-                tenant_id="wrong-tenant", name="other-patch-node", state="probed",
-                created_at=now, updated_at=now,
+                tenant_id="wrong-tenant",
+                name="other-patch-node",
+                state="probed",
+                created_at=now,
+                updated_at=now,
             )
         )
         dal.commit()
@@ -1766,6 +1799,7 @@ class TestCloudInit:
         """App with cloud_init_templates table and a default template."""
         # Extend dal with cloud_init_templates table
         from penguin_dal import Field
+
         dal.define_table(
             "cloud_init_templates",
             Field("is_default", "boolean", default=False),
@@ -1789,8 +1823,9 @@ class TestCloudInit:
         nodes_mod = importlib.reload(nodes_mod)
         monkeypatch.setattr(nodes_mod, "get_db", lambda: dal)
 
-        from quart import Quart, g
         from types import SimpleNamespace
+
+        from quart import Quart, g
 
         application = Quart(__name__)
         application.register_blueprint(nodes_mod.nodes_bp)
@@ -1815,7 +1850,7 @@ class TestCloudInit:
         async with cloud_init_app.test_client() as client:
             resp = await client.get(f"/api/v1/nodes/{seed_node}/cloud-init")
         assert resp.status_code == 200
-        body = (await resp.get_data(as_text=True))
+        body = await resp.get_data(as_text=True)
         assert "hostname" in body
 
     @pytest.mark.asyncio
@@ -1905,6 +1940,7 @@ class TestLxdJoin:
         """LXD client errors → 502."""
         with patch("app.clients.lxd_extra.mint_join_token") as mock_mint:
             from app.clients import lxd_extra
+
             mock_mint.side_effect = lxd_extra.LXDError("LXD not reachable")
             async with nodes_app.test_client() as client:
                 resp = await client.post(
@@ -1934,9 +1970,11 @@ class TestLxdJoin:
                 return False  # skip insert, use node state update path only
             return original_hasattr(obj, name)
 
-        with patch("app.clients.lxd_extra.mint_join_token", return_value=mock_token), \
-             patch("app.clients.lxd_extra.cluster_join"), \
-             patch("builtins.hasattr", side_effect=_patched_hasattr):
+        with (
+            patch("app.clients.lxd_extra.mint_join_token", return_value=mock_token),
+            patch("app.clients.lxd_extra.cluster_join"),
+            patch("builtins.hasattr", side_effect=_patched_hasattr),
+        ):
             async with nodes_app.test_client() as client:
                 resp = await client.post(
                     f"/api/v1/nodes/{seed_node}/lxd/join",
@@ -1977,10 +2015,14 @@ class TestListNodesBiomesFiltered:
 
     @pytest.mark.asyncio
     async def test_list_biomes_with_status_filter(self, nodes_app, seed_node, seed_egg, dal):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         dal.node_egg_assignments.insert(
-            node_id=seed_node, egg_id=seed_egg, tenant_id="acme",
-            phase="post_deploy", status="ready", assigned_at=now,
+            node_id=seed_node,
+            egg_id=seed_egg,
+            tenant_id="acme",
+            phase="post_deploy",
+            status="ready",
+            assigned_at=now,
         )
         dal.commit()
 
@@ -1992,11 +2034,17 @@ class TestListNodesBiomesFiltered:
         assert data["assignments"][0]["status"] == "ready"
 
     @pytest.mark.asyncio
-    async def test_list_biomes_status_filter_excludes_others(self, nodes_app, seed_node, seed_egg, dal):
-        now = datetime.now(timezone.utc)
+    async def test_list_biomes_status_filter_excludes_others(
+        self, nodes_app, seed_node, seed_egg, dal
+    ):
+        now = datetime.now(UTC)
         dal.node_egg_assignments.insert(
-            node_id=seed_node, egg_id=seed_egg, tenant_id="acme",
-            phase="post_deploy", status="pending", assigned_at=now,
+            node_id=seed_node,
+            egg_id=seed_egg,
+            tenant_id="acme",
+            phase="post_deploy",
+            status="pending",
+            assigned_at=now,
         )
         dal.commit()
 
@@ -2022,7 +2070,7 @@ class TestRegressionGH31FirmwareType:
     ):
         """Regression: gh-31. firmware_type must be serialized from hardware_json in list responses."""
         # Seed a node with firmware_type in hardware_json
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = dal.nodes.insert(
             tenant_id="acme",
             name="uefi-node",
@@ -2060,7 +2108,7 @@ class TestRegressionGH31FirmwareType:
     ):
         """Regression: gh-31. firmware_type must be serialized from hardware_json in detail responses."""
         # Seed a node with firmware_type in hardware_json
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = dal.nodes.insert(
             tenant_id="acme",
             name="legacy-node",
@@ -2096,7 +2144,7 @@ class TestRegressionGH31FirmwareType:
     @pytest.mark.asyncio
     async def test_firmware_type_null_when_hardware_json_absent(self, nodes_app, dal):
         """Regression: gh-31. firmware_type must be null when hardware_json is not set."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = dal.nodes.insert(
             tenant_id="acme",
             name="no-hw-node",

@@ -34,7 +34,7 @@ import secrets
 import string
 import tempfile
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import requests
@@ -76,9 +76,7 @@ class JoinToken(BaseModel):
 
     token: str = Field(..., description="Base64-encoded join token blob")
     fingerprint: str = Field(..., description="Cluster certificate fingerprint")
-    expires_at: datetime = Field(
-        ..., description="UTC timestamp at which the token expires"
-    )
+    expires_at: datetime = Field(..., description="UTC timestamp at which the token expires")
 
 
 class ClusterMember(BaseModel):
@@ -148,9 +146,7 @@ def _load_pinned_ca_bundle(vault: VaultClient, cluster_id: str) -> str:
     try:
         resp = vault.kv_read(_VAULT_SERVER_CERT_PATH.format(cluster_id=cluster_id))
     except VaultError as exc:
-        raise LXDConfigError(
-            f"Failed to load LXD server cert from Vault: {exc}"
-        ) from exc
+        raise LXDConfigError(f"Failed to load LXD server cert from Vault: {exc}") from exc
     cert_pem = resp.data.get("certificate") if resp.data else None
     if not cert_pem:
         raise LXDConfigError(
@@ -172,9 +168,7 @@ def _client_cert_tuple() -> tuple[str, str] | None:
     key = os.environ.get("LXD_CLIENT_KEY", "")
     if cert and key:
         if not os.path.isfile(cert) or not os.path.isfile(key):
-            raise LXDConfigError(
-                "LXD_CLIENT_CERT/LXD_CLIENT_KEY paths do not exist on disk"
-            )
+            raise LXDConfigError("LXD_CLIENT_CERT/LXD_CLIENT_KEY paths do not exist on disk")
         return (cert, key)
     return None
 
@@ -227,9 +221,7 @@ def _request(
 
     if resp.status_code >= 400:
         err = body.get("error") if isinstance(body, dict) else str(body)
-        raise LXDClusterError(
-            f"LXD {method} {path} failed: HTTP {resp.status_code}: {err}"
-        )
+        raise LXDClusterError(f"LXD {method} {path} failed: HTTP {resp.status_code}: {err}")
     return body
 
 
@@ -325,12 +317,10 @@ def mint_join_token(
         "fingerprint": fingerprint,
         "addresses": addresses,
         "secret": secret,
-        "expires_at": (
-            datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
-        ).isoformat(),
+        "expires_at": (datetime.now(UTC) + timedelta(seconds=ttl_seconds)).isoformat(),
     }
     token = base64.b64encode(json.dumps(blob).encode()).decode()
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+    expires_at = datetime.now(UTC) + timedelta(seconds=ttl_seconds)
 
     logger.info(
         "Minted LXD cluster join token cluster_id=%s server_name=%s ttl=%ds",
@@ -369,14 +359,10 @@ def cluster_join(
         LXDOperationTimeout: join did not complete in time.
     """
     if not node_address or not join_token or not server_address:
-        raise LXDConfigError(
-            "node_address, join_token, and server_address are all required"
-        )
+        raise LXDConfigError("node_address, join_token, and server_address are all required")
     cluster_id = cluster_id or os.environ.get("LXD_CLUSTER_ID", "")
     if not cluster_id:
-        raise LXDConfigError(
-            "cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)"
-        )
+        raise LXDConfigError("cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)")
 
     payload = {
         "server_name": node_address.split(":")[0],
@@ -398,9 +384,7 @@ def cluster_join(
 
     operation_url = body.get("operation") if isinstance(body, dict) else None
     if operation_url:
-        _wait_for_operation(
-            operation_url, cluster_id=cluster_id, vault=vault, timeout=timeout
-        )
+        _wait_for_operation(operation_url, cluster_id=cluster_id, vault=vault, timeout=timeout)
 
     # Read back the member record
     member_body = _request(
@@ -450,9 +434,7 @@ def live_migrate(
         raise LXDConfigError("instance_name and target_member are required")
     cluster_id = cluster_id or os.environ.get("LXD_CLUSTER_ID", "")
     if not cluster_id:
-        raise LXDConfigError(
-            "cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)"
-        )
+        raise LXDConfigError("cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)")
 
     payload: dict[str, Any] = {
         "name": instance_name,
@@ -476,9 +458,7 @@ def live_migrate(
 
     operation_url = body.get("operation") if isinstance(body, dict) else None
     if not operation_url:
-        raise LXDMigrationError(
-            f"LXD migration response missing operation URL: {body}"
-        )
+        raise LXDMigrationError(f"LXD migration response missing operation URL: {body}")
     operation_id = operation_url.rsplit("/", 1)[-1]
 
     try:
@@ -530,9 +510,7 @@ def set_trust_password(
         raise LXDConfigError("trust password must be at least 16 characters")
     cluster_id = cluster_id or os.environ.get("LXD_CLUSTER_ID", "")
     if not cluster_id:
-        raise LXDConfigError(
-            "cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)"
-        )
+        raise LXDConfigError("cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)")
 
     try:
         _request(
@@ -543,9 +521,7 @@ def set_trust_password(
             vault=vault,
         )
     except LXDClusterError as exc:
-        raise LXDConfigError(
-            f"Failed to set core.trust_password: {exc}"
-        ) from exc
+        raise LXDConfigError(f"Failed to set core.trust_password: {exc}") from exc
 
     logger.info(
         "Set LXD core.trust_password cluster_id=%s password=%s",
@@ -568,14 +544,10 @@ def rotate_trust_password(
     """
     cluster_id = cluster_id or os.environ.get("LXD_CLUSTER_ID", "")
     if not cluster_id:
-        raise LXDConfigError(
-            "cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)"
-        )
+        raise LXDConfigError("cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)")
 
     alphabet = string.ascii_letters + string.digits
-    new_password = "".join(
-        secrets.choice(alphabet) for _ in range(_TRUST_PASSWORD_LENGTH)
-    )
+    new_password = "".join(secrets.choice(alphabet) for _ in range(_TRUST_PASSWORD_LENGTH))
 
     vault_client = _vault_kv(vault)
     try:
@@ -584,9 +556,7 @@ def rotate_trust_password(
             {"password": new_password},
         )
     except VaultError as exc:
-        raise LXDConfigError(
-            f"Failed to store rotated trust password in Vault: {exc}"
-        ) from exc
+        raise LXDConfigError(f"Failed to store rotated trust password in Vault: {exc}") from exc
 
     set_trust_password(new_password, cluster_id=cluster_id, vault=vault_client)
     logger.info(
@@ -609,9 +579,7 @@ def get_cluster_status(
     """
     cluster_id = cluster_id or os.environ.get("LXD_CLUSTER_ID", "")
     if not cluster_id:
-        raise LXDConfigError(
-            "cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)"
-        )
+        raise LXDConfigError("cluster_id is required (pass explicitly or set LXD_CLUSTER_ID)")
 
     body = _request(
         "GET",

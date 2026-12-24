@@ -16,16 +16,12 @@ Targets:
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import importlib
-import json
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -34,7 +30,10 @@ def _passthrough_decorator(*dargs, **dkwargs):
     """Pass-through decorator that doesn't wrap the function."""
     if len(dargs) == 1 and callable(dargs[0]) and not dkwargs:
         return dargs[0]
-    def _wrap(fn): return fn
+
+    def _wrap(fn):
+        return fn
+
     return _wrap
 
 
@@ -240,6 +239,7 @@ async def test_audit_log_missing_audit_table(app_nodes, monkeypatch):
         async with app.app_context():
             # Should not raise; logs and returns early (hasattr returns False)
             from quart import g
+
             g.current_user = {"id": 1, "_jwt_payload": {"sub": "admin"}}
             result = _audit_log("test.action", "resource_id", before={"a": 1})
             # Should be None (early return due to missing table)
@@ -259,7 +259,8 @@ async def test_audit_log_commit_exception(app_nodes, monkeypatch):
 
     async with app.test_client() as client:
         async with app.app_context():
-            from quart import g, request
+            from quart import g
+
             g.current_user = {"id": 1, "_jwt_payload": {"sub": "admin"}}
             # Should not raise; logs warning instead
             _audit_log("test.action", "node_123")
@@ -278,6 +279,7 @@ async def test_audit_log_insert_exception(app_nodes, monkeypatch):
     async with app.test_client() as client:
         async with app.app_context():
             from quart import g
+
             g.current_user = {"id": 1, "_jwt_payload": {"sub": "admin"}}
             # Should not raise; gracefully handles exception
             _audit_log("test.action", "resource_id", after={"state": "ready"})
@@ -314,8 +316,8 @@ async def test_patch_node_cross_tenant_isolation(app_nodes):
         tenant_id="other-tenant",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -337,16 +339,16 @@ async def test_patch_node_name_collision(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.nodes.insert(
         id=2,
         tenant_id="default",
         name="node2",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -372,8 +374,8 @@ async def test_patch_node_only_updated_at(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -397,8 +399,8 @@ async def test_patch_node_db_update_error(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -422,8 +424,8 @@ async def test_patch_node_ipv4_static(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -467,8 +469,8 @@ async def test_reject_node_invalid_state(app_nodes):
         tenant_id="default",
         name="node1",
         state="ready",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -494,8 +496,8 @@ async def test_reject_node_from_probed(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -522,8 +524,8 @@ async def test_deploy_node_invalid_state(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",  # Invalid for deploy
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -546,8 +548,8 @@ async def test_deploy_node_success(app_nodes):
         tenant_id="default",
         name="node1",
         state="planned",  # Valid for deploy
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -575,8 +577,8 @@ async def test_evacuate_node_terminal_state(app_nodes):
         tenant_id="default",
         name="node1",
         state="decommissioned",  # Terminal
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -604,8 +606,8 @@ async def test_evacuate_node_safety_check_import_error(app_nodes, monkeypatch):
         tenant_id="default",
         name="node1",
         state="ready",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -654,8 +656,8 @@ async def test_evacuate_node_safety_check_failed_no_force(app_nodes, monkeypatch
         tenant_id="default",
         name="node1",
         state="ready",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     biome_id = dal.biomes.insert(
         name="pinned-biome",
@@ -667,8 +669,8 @@ async def test_evacuate_node_safety_check_failed_no_force(app_nodes, monkeypatch
         egg_id=int(biome_id),
         tenant_id="default",
         status="ready",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -692,8 +694,8 @@ async def test_evacuate_node_with_force(app_nodes):
         tenant_id="default",
         name="node1",
         state="ready",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -726,8 +728,8 @@ async def test_post_node_event_with_valid_service_svid(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -758,8 +760,8 @@ async def test_post_node_event_invalid_timestamp(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -792,8 +794,8 @@ async def test_post_node_event_naive_timestamp_to_utc(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -825,8 +827,8 @@ async def test_post_node_event_with_utc_timestamp(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -858,8 +860,8 @@ async def test_post_node_event_no_timestamp(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -890,8 +892,8 @@ async def test_post_node_event_no_events_table(app_nodes):
         tenant_id="default",
         name="node1",
         state="probed",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -942,8 +944,8 @@ async def test_delete_node_not_terminal(app_nodes):
         tenant_id="default",
         name="node1",
         state="ready",  # Not terminal
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -963,8 +965,8 @@ async def test_delete_node_decommissioned(app_nodes):
         tenant_id="default",
         name="node1",
         state="decommissioned",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -984,8 +986,8 @@ async def test_delete_node_rejected(app_nodes):
         tenant_id="default",
         name="node1",
         state="rejected",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -1020,8 +1022,8 @@ async def test_patch_node_tags_empty_body(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -1040,8 +1042,8 @@ async def test_patch_node_tags_add_single_tag(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.commit()
 
@@ -1063,8 +1065,8 @@ async def test_patch_node_tags_remove_tag(app_nodes):
         tenant_id="default",
         name="node1",
         state="new",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     dal.node_tags_operator.insert(
         node_id=1,
@@ -1072,7 +1074,7 @@ async def test_patch_node_tags_remove_tag(app_nodes):
         tag_key="env",
         tag_value="dev",
         provenance="operator",
-        set_at=datetime.now(timezone.utc),
+        set_at=datetime.now(UTC),
     )
     dal.commit()
 

@@ -6,10 +6,9 @@ Tests CRUD operations for teams, team memberships, and resource assignments.
 from __future__ import annotations
 
 import importlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -47,6 +46,7 @@ def mock_db():
 @pytest.fixture()
 def teams_app(monkeypatch, mock_db):
     """Create a minimal Quart app with teams blueprint registered."""
+
     # Patch decorators to passthroughs
     def _passthrough(*dargs, **dkwargs):
         if len(dargs) == 1 and callable(dargs[0]) and not dkwargs:
@@ -62,15 +62,14 @@ def teams_app(monkeypatch, mock_db):
 
     # Reload teams module with patched decorators
     import app.api.teams as teams_mod
+
     teams_mod = importlib.reload(teams_mod)
 
     # Patch get_db and middleware functions
     monkeypatch.setattr(teams_mod, "get_db", lambda: mock_db)
-    monkeypatch.setattr(teams_mod, "get_current_user", lambda: {
-        "id": 1,
-        "email": "admin@test.com",
-        "role": "admin"
-    })
+    monkeypatch.setattr(
+        teams_mod, "get_current_user", lambda: {"id": 1, "email": "admin@test.com", "role": "admin"}
+    )
     monkeypatch.setattr(teams_mod, "user_has_role", lambda role: role == "admin")
 
     # Create Quart app
@@ -83,11 +82,7 @@ def teams_app(monkeypatch, mock_db):
 
     @app.before_request
     async def _inject_identity():
-        g.current_user = {
-            "id": 1,
-            "email": "admin@test.com",
-            "role": "admin"
-        }
+        g.current_user = {"id": 1, "email": "admin@test.com", "role": "admin"}
         g.tenant_context = SimpleNamespace(tenant_id="default")
 
     return app, teams_mod
@@ -113,17 +108,13 @@ async def test_create_team_success(teams_app):
     team_obj.description = "A test team"
     team_obj.created_by = 1
     team_obj.is_active = True
-    team_obj.created_at = datetime.now(timezone.utc)
+    team_obj.created_at = datetime.now(UTC)
     mock_db.resource_teams.return_value = team_obj
 
     client = app.test_client()
     response = await client.post(
         "/api/v1/teams/",
-        json={
-            "name": "Test Team",
-            "description": "A test team",
-            "metadata": {"key": "value"}
-        }
+        json={"name": "Test Team", "description": "A test team", "metadata": {"key": "value"}},
     )
 
     assert response.status_code == 201
@@ -152,10 +143,7 @@ async def test_create_team_no_name(teams_app):
     app, _ = teams_app
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/",
-        json={"description": "No name provided"}
-    )
+    response = await client.post("/api/v1/teams/", json={"description": "No name provided"})
 
     assert response.status_code == 400
     data = await response.get_json()
@@ -168,10 +156,7 @@ async def test_create_team_empty_name(teams_app):
     app, _ = teams_app
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/",
-        json={"name": "   "}
-    )
+    response = await client.post("/api/v1/teams/", json={"name": "   "})
 
     assert response.status_code == 400
     data = await response.get_json()
@@ -184,10 +169,7 @@ async def test_create_team_name_too_long(teams_app):
     app, _ = teams_app
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/",
-        json={"name": "x" * 256}
-    )
+    response = await client.post("/api/v1/teams/", json={"name": "x" * 256})
 
     assert response.status_code == 400
     data = await response.get_json()
@@ -209,10 +191,7 @@ async def test_create_team_duplicate_name(teams_app):
     mock_db.return_value = db_query
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/",
-        json={"name": "Duplicate Team"}
-    )
+    response = await client.post("/api/v1/teams/", json={"name": "Duplicate Team"})
 
     assert response.status_code == 409
     data = await response.get_json()
@@ -232,10 +211,7 @@ async def test_create_team_db_error(teams_app):
     mock_db.resource_teams.insert.side_effect = Exception("DB error")
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/",
-        json={"name": "Test Team"}
-    )
+    response = await client.post("/api/v1/teams/", json={"name": "Test Team"})
 
     assert response.status_code == 500
     data = await response.get_json()
@@ -262,7 +238,7 @@ async def test_list_user_teams_success(teams_app):
                 "description": "First team",
                 "created_by": 1,
                 "is_active": True,
-                "created_at": datetime.now(timezone.utc)
+                "created_at": datetime.now(UTC),
             }
         },
         {
@@ -272,9 +248,9 @@ async def test_list_user_teams_success(teams_app):
                 "description": "Second team",
                 "created_by": 2,
                 "is_active": True,
-                "created_at": datetime.now(timezone.utc)
+                "created_at": datetime.now(UTC),
             }
-        }
+        },
     ]
 
     db_query = MagicMock()
@@ -327,8 +303,8 @@ async def test_get_team_success(teams_app):
     team.description = "A test team"
     team.created_by = 1
     team.is_active = True
-    team.created_at = datetime.now(timezone.utc)
-    team.updated_at = datetime.now(timezone.utc)
+    team.created_at = datetime.now(UTC)
+    team.updated_at = datetime.now(UTC)
 
     mock_db.resource_teams.return_value = team
 
@@ -404,7 +380,7 @@ async def test_update_team_success(teams_app):
     team.name = "Updated Team"
     team.description = "Updated description"
     team.is_active = True
-    team.updated_at = datetime.now(timezone.utc)
+    team.updated_at = datetime.now(UTC)
 
     mock_db.resource_teams.return_value = team
 
@@ -415,8 +391,7 @@ async def test_update_team_success(teams_app):
 
     client = app.test_client()
     response = await client.patch(
-        "/api/v1/teams/1",
-        json={"name": "Updated Team", "description": "Updated description"}
+        "/api/v1/teams/1", json={"name": "Updated Team", "description": "Updated description"}
     )
 
     assert response.status_code == 200
@@ -433,10 +408,7 @@ async def test_update_team_not_found(teams_app):
     mock_db.resource_teams.return_value = None
 
     client = app.test_client()
-    response = await client.patch(
-        "/api/v1/teams/999",
-        json={"name": "New Name"}
-    )
+    response = await client.patch("/api/v1/teams/999", json={"name": "New Name"})
 
     assert response.status_code == 404
 
@@ -468,10 +440,7 @@ async def test_update_team_empty_name(teams_app):
     mock_db.resource_teams.return_value = team
 
     client = app.test_client()
-    response = await client.patch(
-        "/api/v1/teams/1",
-        json={"name": "   "}
-    )
+    response = await client.patch("/api/v1/teams/1", json={"name": "   "})
 
     assert response.status_code == 400
 
@@ -487,10 +456,7 @@ async def test_update_team_name_too_long(teams_app):
     mock_db.resource_teams.return_value = team
 
     client = app.test_client()
-    response = await client.patch(
-        "/api/v1/teams/1",
-        json={"name": "x" * 256}
-    )
+    response = await client.patch("/api/v1/teams/1", json={"name": "x" * 256})
 
     assert response.status_code == 400
 
@@ -515,10 +481,7 @@ async def test_update_team_duplicate_name(teams_app):
     mock_db.return_value = db_query
 
     client = app.test_client()
-    response = await client.patch(
-        "/api/v1/teams/1",
-        json={"name": "Duplicate"}
-    )
+    response = await client.patch("/api/v1/teams/1", json={"name": "Duplicate"})
 
     assert response.status_code == 409
 
@@ -596,17 +559,14 @@ async def test_add_member_success(teams_app):
     new_member.user_id = 2
     new_member.role = "member"
     new_member.added_by = 1
-    new_member.added_at = datetime.now(timezone.utc)
+    new_member.added_at = datetime.now(UTC)
     new_member.expires_at = None
 
     mock_db.team_members.insert.return_value = 1
     mock_db.team_members.return_value = new_member
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/1/members",
-        json={"user_id": 2, "role": "member"}
-    )
+    response = await client.post("/api/v1/teams/1/members", json={"user_id": 2, "role": "member"})
 
     assert response.status_code == 201
     data = await response.get_json()
@@ -623,10 +583,7 @@ async def test_add_member_team_not_found(teams_app):
     mock_db.resource_teams.return_value = None
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/999/members",
-        json={"user_id": 2}
-    )
+    response = await client.post("/api/v1/teams/999/members", json={"user_id": 2})
 
     assert response.status_code == 404
 
@@ -658,10 +615,7 @@ async def test_add_member_no_user_id(teams_app):
     mock_db.resource_teams.return_value = team
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/1/members",
-        json={"role": "member"}
-    )
+    response = await client.post("/api/v1/teams/1/members", json={"role": "member"})
 
     assert response.status_code == 400
     data = await response.get_json()
@@ -681,10 +635,7 @@ async def test_add_member_user_not_found(teams_app):
     mock_db.auth_user.return_value = None
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/1/members",
-        json={"user_id": 999}
-    )
+    response = await client.post("/api/v1/teams/1/members", json={"user_id": 999})
 
     assert response.status_code == 404
     data = await response.get_json()
@@ -712,10 +663,7 @@ async def test_add_member_already_member(teams_app):
     mock_db.return_value = member_query
 
     client = app.test_client()
-    response = await client.post(
-        "/api/v1/teams/1/members",
-        json={"user_id": 2}
-    )
+    response = await client.post("/api/v1/teams/1/members", json={"user_id": 2})
 
     assert response.status_code == 409
     data = await response.get_json()
@@ -743,8 +691,7 @@ async def test_add_member_invalid_role(teams_app):
 
     client = app.test_client()
     response = await client.post(
-        "/api/v1/teams/1/members",
-        json={"user_id": 2, "role": "invalid_role"}
+        "/api/v1/teams/1/members", json={"user_id": 2, "role": "invalid_role"}
     )
 
     assert response.status_code == 400
@@ -779,17 +726,17 @@ async def test_list_members_success(teams_app):
             "user_id": 1,
             "role": "owner",
             "added_by": 1,
-            "added_at": datetime.now(timezone.utc),
-            "expires_at": None
+            "added_at": datetime.now(UTC),
+            "expires_at": None,
         },
         {
             "id": 2,
             "user_id": 2,
             "role": "member",
             "added_by": 1,
-            "added_at": datetime.now(timezone.utc),
-            "expires_at": None
-        }
+            "added_at": datetime.now(UTC),
+            "expires_at": None,
+        },
     ]
 
     # Mock user is a member
@@ -932,7 +879,7 @@ async def test_assign_resource_success(teams_app):
     assignment.resource_id = "res-123"
     assignment.permissions = '["read", "write"]'
     assignment.assigned_by = 1
-    assignment.assigned_at = datetime.now(timezone.utc)
+    assignment.assigned_at = datetime.now(UTC)
 
     mock_db.resource_assignments.insert.return_value = 1
     mock_db.resource_assignments.return_value = assignment
@@ -940,11 +887,7 @@ async def test_assign_resource_success(teams_app):
     client = app.test_client()
     response = await client.post(
         "/api/v1/teams/1/resources",
-        json={
-            "resource_type": "cloud",
-            "resource_id": "res-123",
-            "permissions": ["read", "write"]
-        }
+        json={"resource_type": "cloud", "resource_id": "res-123", "permissions": ["read", "write"]},
     )
 
     assert response.status_code == 201
@@ -964,8 +907,7 @@ async def test_assign_resource_no_resource_type(teams_app):
 
     client = app.test_client()
     response = await client.post(
-        "/api/v1/teams/1/resources",
-        json={"resource_id": "res-123", "permissions": ["read"]}
+        "/api/v1/teams/1/resources", json={"resource_id": "res-123", "permissions": ["read"]}
     )
 
     assert response.status_code == 400
@@ -994,7 +936,7 @@ async def test_list_resources_success(teams_app):
             "resource_id": "res-123",
             "permissions": '["read"]',
             "assigned_by": 1,
-            "assigned_at": datetime.now(timezone.utc)
+            "assigned_at": datetime.now(UTC),
         }
     ]
 

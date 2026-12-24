@@ -3,11 +3,11 @@
 POST /api/v1/vault/rotate-keys — operator-triggered key rotation
 """
 
-from datetime import datetime, timezone
-from quart import Blueprint, current_app, jsonify, request
-from prometheus_client import Counter
-
+from datetime import UTC, datetime
 from typing import Any
+
+from prometheus_client import Counter
+from quart import Blueprint, current_app, jsonify, request
 
 from ..db.run_db import run_db
 from ..middleware import auth_required
@@ -95,7 +95,7 @@ async def rotate_keys():
         # `revoked` column plus a nonexistent `updated_at`, and
         # `revoked_at IS NULL` instead of a nonexistent `used_at` column for
         # "not already revoked".
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Regression: gh-22. Off the event loop via run_db() instead of
         # blocking the request coroutine inline.
@@ -115,6 +115,7 @@ async def rotate_keys():
         # Log audit event via AuditEventWriter if available
         try:
             from ..audit import get_audit_logger
+
             audit_logger = get_audit_logger()
             if audit_logger:
                 audit_logger.log_event(
@@ -135,11 +136,13 @@ async def rotate_keys():
         # Increment Prometheus counter
         vault_key_rotation_total.labels(rotation_class=rotation_class).inc()
 
-        return jsonify({
-            "rotated": True,
-            "rotation_class": rotation_class,
-            "revoked_count": revoked_count,
-        }), 200
+        return jsonify(
+            {
+                "rotated": True,
+                "rotation_class": rotation_class,
+                "revoked_count": revoked_count,
+            }
+        ), 200
 
     except Exception as e:
         current_app.logger.error("Key rotation failed: %s", e)

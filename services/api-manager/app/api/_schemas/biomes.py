@@ -5,8 +5,6 @@ Defines models for biome-group endpoints to enable detailed OpenAPI documentatio
 
 from __future__ import annotations
 
-from typing import Any, Optional
-
 from pydantic import BaseModel, Field
 
 
@@ -22,19 +20,19 @@ class BiomeGroupCreateRequest(BaseModel):
 
     name: str = Field(..., description="Unique identifier for the group")
     display_name: str = Field(..., description="Human-readable display name")
-    description: Optional[str] = Field(None, description="Group description")
+    description: str | None = Field(None, description="Group description")
     biomes: list[BiomeMemberRef] = Field(..., description="Array of biomes in the group")
-    is_default: Optional[bool] = Field(False, description="Whether this is a default group")
+    is_default: bool | None = Field(False, description="Whether this is a default group")
 
 
 class BiomeGroupUpdateRequest(BaseModel):
     """Request body for updating a biome group."""
 
-    name: Optional[str] = Field(None, description="Unique identifier for the group")
-    display_name: Optional[str] = Field(None, description="Human-readable display name")
-    description: Optional[str] = Field(None, description="Group description")
-    biomes: Optional[list[BiomeMemberRef]] = Field(None, description="Array of biomes in the group")
-    is_default: Optional[bool] = Field(None, description="Whether this is a default group")
+    name: str | None = Field(None, description="Unique identifier for the group")
+    display_name: str | None = Field(None, description="Human-readable display name")
+    description: str | None = Field(None, description="Group description")
+    biomes: list[BiomeMemberRef] | None = Field(None, description="Array of biomes in the group")
+    is_default: bool | None = Field(None, description="Whether this is a default group")
 
 
 class BiomeGroupResponse(BaseModel):
@@ -43,14 +41,18 @@ class BiomeGroupResponse(BaseModel):
     id: int = Field(..., description="Biome group ID")
     name: str = Field(..., description="Unique identifier for the group")
     display_name: str = Field(..., description="Human-readable display name")
-    description: Optional[str] = Field(None, description="Group description")
-    biomes: list[BiomeMemberRef] = Field(default_factory=list, description="Array of biomes in the group")
+    description: str | None = Field(None, description="Group description")
+    biomes: list[BiomeMemberRef] = Field(
+        default_factory=list, description="Array of biomes in the group"
+    )
     is_default: bool = Field(False, description="Whether this is a default group")
-    created_at: Optional[str] = Field(None, description="Creation timestamp (ISO 8601)")
-    updated_at: Optional[str] = Field(None, description="Last update timestamp (ISO 8601)")
+    created_at: str | None = Field(None, description="Creation timestamp (ISO 8601)")
+    updated_at: str | None = Field(None, description="Last update timestamp (ISO 8601)")
 
 
 class BiomeGroupListResponse(BaseModel):
     """Response body for listing biome groups."""
 
-    groups: list[BiomeGroupResponse] = Field(default_factory=list, description="List of biome groups")
+    groups: list[BiomeGroupResponse] = Field(
+        default_factory=list, description="List of biome groups"
+    )

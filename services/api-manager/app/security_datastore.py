@@ -283,9 +283,7 @@ class PyDALUserDatastore:
             else:
                 row = db(db.auth_user.email == email).select().first()
         elif "fs_uniquifier" in kwargs:
-            row = db(
-                db.auth_user.fs_uniquifier == kwargs["fs_uniquifier"]
-            ).select().first()
+            row = db(db.auth_user.fs_uniquifier == kwargs["fs_uniquifier"]).select().first()
         else:
             # Generic query for other attributes
             query = None
@@ -368,10 +366,14 @@ class PyDALUserDatastore:
             return False
 
         # Check if already has role
-        existing = db(
-            (db.auth_user_roles.user_id == user.id)
-            & (db.auth_user_roles.role_id == role_obj.id)
-        ).select().first()
+        existing = (
+            db(
+                (db.auth_user_roles.user_id == user.id)
+                & (db.auth_user_roles.role_id == role_obj.id)
+            )
+            .select()
+            .first()
+        )
 
         if existing:
             return False
@@ -398,8 +400,7 @@ class PyDALUserDatastore:
             return False
 
         deleted = db(
-            (db.auth_user_roles.user_id == user.id)
-            & (db.auth_user_roles.role_id == role_obj.id)
+            (db.auth_user_roles.user_id == user.id) & (db.auth_user_roles.role_id == role_obj.id)
         ).delete()
         db.commit()
 
@@ -413,9 +414,7 @@ class PyDALUserDatastore:
         """Toggle the active status of a user."""
         db = self.db
         new_status = not user.active
-        db(db.auth_user.id == user.id).update(
-            active=new_status, updated_at=datetime.utcnow()
-        )
+        db(db.auth_user.id == user.id).update(active=new_status, updated_at=datetime.utcnow())
         db.commit()
         user.active = new_status
         return True
@@ -423,9 +422,7 @@ class PyDALUserDatastore:
     def deactivate_user(self, user: PyDALUser) -> bool:
         """Deactivate a user."""
         db = self.db
-        db(db.auth_user.id == user.id).update(
-            active=False, updated_at=datetime.utcnow()
-        )
+        db(db.auth_user.id == user.id).update(active=False, updated_at=datetime.utcnow())
         db.commit()
         user.active = False
         return True
@@ -433,9 +430,7 @@ class PyDALUserDatastore:
     def activate_user(self, user: PyDALUser) -> bool:
         """Activate a user."""
         db = self.db
-        db(db.auth_user.id == user.id).update(
-            active=True, updated_at=datetime.utcnow()
-        )
+        db(db.auth_user.id == user.id).update(active=True, updated_at=datetime.utcnow())
         db.commit()
         user.active = True
         return True
@@ -471,11 +466,7 @@ class PyDALUserDatastore:
         elif isinstance(model, PyDALRole):
             if model.id:
                 # Update existing role
-                update_data = {
-                    k: v
-                    for k, v in model._data.items()
-                    if k != "id" and v is not None
-                }
+                update_data = {k: v for k, v in model._data.items() if k != "id" and v is not None}
                 db(db.auth_role.id == model.id).update(**update_data)
             else:
                 # Create new role

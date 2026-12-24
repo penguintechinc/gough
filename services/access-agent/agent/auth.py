@@ -2,7 +2,6 @@
 
 import logging
 from datetime import datetime, timedelta
-from typing import Optional
 
 import jwt
 
@@ -14,6 +13,7 @@ log = logging.getLogger(__name__)
 
 class AuthError(Exception):
     """Raised when authentication fails."""
+
     pass
 
 
@@ -29,7 +29,7 @@ class AgentAuth:
         """
         self.config = config
         self.enrollment = enrollment
-        self._token_expiry: Optional[datetime] = None
+        self._token_expiry: datetime | None = None
 
     def get_auth_headers(self) -> dict:
         """Get authentication headers for API requests.
@@ -113,7 +113,7 @@ class AgentAuth:
         except jwt.InvalidTokenError:
             return False
 
-    def get_agent_id_from_token(self) -> Optional[str]:
+    def get_agent_id_from_token(self) -> str | None:
         """Extract agent ID from access token.
 
         Returns:

@@ -3,15 +3,11 @@
 import asyncio
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
-
-from app.models_m1 import Base, AuditEvent as AuditEventModel
-from app.security.audit_chain import AuditEvent, verify_chain
+from app.models_m1 import Base
 from app.workers import leader_lease as ll
 from app.workers.audit_chain_writer import (
     LEASE_NAME,
@@ -22,6 +18,8 @@ from app.workers.audit_chain_writer import (
     OffsiteMirrorConfig,
     OffsiteMirrorError,
 )
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
@@ -102,15 +100,19 @@ def mock_vault_client():
 @pytest.fixture
 def mock_nats_publisher():
     """Mock NATS publisher async function."""
+
     async def publisher(subject: str, payload: dict):
         return None
+
     return publisher
 
 
 class TestAuditChainWriterAppendEvent:
     """Test append_event under leader-only enforcement."""
 
-    def test_append_event_as_leader(self, audit_events_table, mirror_state_table, mock_vault_client):
+    def test_append_event_as_leader(
+        self, audit_events_table, mirror_state_table, mock_vault_client
+    ):
         """Leader replica appends successfully."""
         writer = AuditChainWriter(
             audit_events_table,
@@ -121,8 +123,8 @@ class TestAuditChainWriterAppendEvent:
             lease_name=LEASE_NAME,
             holder_id="leader",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
 
@@ -165,8 +167,8 @@ class TestAuditChainWriterAppendEvent:
             lease_name=LEASE_NAME,
             holder_id="leader",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
         initial_value = APPEND_COUNTER._value.get()
@@ -190,8 +192,8 @@ class TestAuditChainWriterAppendEvent:
             lease_name=LEASE_NAME,
             holder_id="leader",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
 
@@ -218,8 +220,8 @@ class TestAuditChainWriterLeadershipManagement:
             lease_name=LEASE_NAME,
             holder_id="replica1",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
 
@@ -253,8 +255,8 @@ class TestAuditChainWriterLeadershipManagement:
             lease_name=LEASE_NAME,
             holder_id="replica1",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
 
@@ -316,7 +318,7 @@ class TestAuditChainWriterOffsiteMirror:
             ),
             {
                 "id": str(event_id),
-                "ts": datetime.now(timezone.utc),
+                "ts": datetime.now(UTC),
                 "cluster_id": "test",
                 "actor_sub": "user",
                 "action": "create",
@@ -371,6 +373,7 @@ class TestAuditChainWriterOffsiteMirror:
         self, audit_events_table, mirror_state_table, mock_vault_client
     ):
         """start_offsite_mirror respects stop_event."""
+
         async def s3_factory(cfg):
             return AsyncMock()
 
@@ -403,9 +406,7 @@ class TestAuditChainWriterVerifyChainScheduled:
             mock_vault_client,
         )
 
-        result = writer.verify_chain_scheduled(
-            since=timedelta(hours=24), emit_nats=False
-        )
+        result = writer.verify_chain_scheduled(since=timedelta(hours=24), emit_nats=False)
         assert result["breaks"] == 0
         assert result["rows_checked"] == 0
 
@@ -424,7 +425,7 @@ class TestAuditChainWriterVerifyChainScheduled:
             ),
             {
                 "id": "00000000-0000-7000-8000-000000000000",
-                "ts": datetime.now(timezone.utc),
+                "ts": datetime.now(UTC),
                 "cluster_id": "test",
                 "actor_sub": "system",
                 "action": "cluster_init",
@@ -445,7 +446,7 @@ class TestAuditChainWriterVerifyChainScheduled:
             ),
             {
                 "id": str(event_id),
-                "ts": datetime.now(timezone.utc),
+                "ts": datetime.now(UTC),
                 "cluster_id": "test",
                 "actor_sub": "user",
                 "action": "create",
@@ -462,14 +463,10 @@ class TestAuditChainWriterVerifyChainScheduled:
             nats_publisher=mock_nats_publisher,
         )
 
-        result = writer.verify_chain_scheduled(
-            since=timedelta(hours=24), emit_nats=True
-        )
+        result = writer.verify_chain_scheduled(since=timedelta(hours=24), emit_nats=True)
         assert result["breaks"] >= 1
 
-    def test_verify_chain_scheduled_increments_counter(
-        self, audit_events_table, mock_vault_client
-    ):
+    def test_verify_chain_scheduled_increments_counter(self, audit_events_table, mock_vault_client):
         """verify_chain_scheduled increments break counter on failures."""
         from app.workers.audit_chain_writer import CHAIN_BREAK_COUNTER
 
@@ -479,9 +476,7 @@ class TestAuditChainWriterVerifyChainScheduled:
         )
         initial = CHAIN_BREAK_COUNTER._value.get()
 
-        result = writer.verify_chain_scheduled(
-            since=timedelta(hours=24), emit_nats=False
-        )
+        result = writer.verify_chain_scheduled(since=timedelta(hours=24), emit_nats=False)
         assert result["breaks"] == 0
         assert CHAIN_BREAK_COUNTER._value.get() == initial
 
@@ -534,7 +529,7 @@ class TestAuditChainWriterInternals:
         )
         row = {
             "id": uuid.uuid4(),
-            "ts": datetime.now(timezone.utc),
+            "ts": datetime.now(UTC),
             "action": "create",
             "prev_hash": b"\x00" * 32,
             "hash": b"\x01" * 32,
@@ -547,7 +542,6 @@ class TestAuditChainWriterInternals:
 
     def test_update_lag_gauge(self, audit_events_table, mock_vault_client):
         """_update_lag_gauge computes and sets lag metric."""
-        from app.workers.audit_chain_writer import MIRROR_LAG_GAUGE
 
         writer = AuditChainWriter(
             audit_events_table,
@@ -587,9 +581,7 @@ class TestNotLeaderErrorAndMetrics:
 class TestAuditChainWriterEdgeCases:
     """Test edge cases and error handling."""
 
-    def test_append_event_with_all_optional_fields(
-        self, audit_events_table, mock_vault_client
-    ):
+    def test_append_event_with_all_optional_fields(self, audit_events_table, mock_vault_client):
         """Append with all optional fields populated."""
         writer = AuditChainWriter(
             audit_events_table,
@@ -599,8 +591,8 @@ class TestAuditChainWriterEdgeCases:
             lease_name=LEASE_NAME,
             holder_id="leader",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
 

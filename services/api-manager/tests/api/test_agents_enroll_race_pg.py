@@ -43,7 +43,7 @@ import hashlib
 import importlib
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -92,12 +92,16 @@ def agent_pg_db(pg_url: str, _pg_schema: None) -> Iterator[DB]:
         table_names = [name for name in db.tables if name != "alembic_version"]
         if table_names:
             quoted = ", ".join(f'"{name}"' for name in table_names)
-            db.executesql(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE", check_injection=False)
+            db.executesql(
+                f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE", check_injection=False
+            )
         yield db
         table_names = [name for name in db.tables if name != "alembic_version"]
         if table_names:
             quoted = ", ".join(f'"{name}"' for name in table_names)
-            db.executesql(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE", check_injection=False)
+            db.executesql(
+                f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE", check_injection=False
+            )
     finally:
         db.close()
 
@@ -109,16 +113,22 @@ def agents_pg_client(agent_pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(mw_mod, "auth_required", _passthrough_decorator)
     monkeypatch.setattr(mw_mod, "roles_required", _passthrough_decorator)
-    monkeypatch.setattr(mw_mod, "get_current_user", lambda: {
-        "id": "test-user-id",
-        "username": "test-user",
-        "role": "admin",
-    })
+    monkeypatch.setattr(
+        mw_mod,
+        "get_current_user",
+        lambda: {
+            "id": "test-user-id",
+            "username": "test-user",
+            "role": "admin",
+        },
+    )
 
     import app.audit as audit_mod
+
     monkeypatch.setattr(audit_mod, "get_audit_logger", lambda: None)
 
     import app.api.agents as agents_mod
+
     agents_mod = importlib.reload(agents_mod)
     monkeypatch.setattr(agents_mod, "get_db", lambda: agent_pg_db)
 
@@ -151,7 +161,7 @@ class TestEnrollAgentConcurrency:
         """
         raw_key = "ENROLL-RACE-TEST-KEY-0001"
         key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
-        expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+        expires_at = datetime.now(UTC) + timedelta(hours=24)
         admin_id = _seed_auth_user(agent_pg_db, email="race-admin@example.com")
 
         agent_pg_db.enrollment_keys.insert(
@@ -159,7 +169,7 @@ class TestEnrollAgentConcurrency:
             created_by=admin_id,
             expires_at=expires_at,
             is_used=False,
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         agent_pg_db.commit()
 
@@ -170,9 +180,7 @@ class TestEnrollAgentConcurrency:
                 json={"hostname": hostname, "capabilities": ["ssh"]},
             )
 
-        resp_a, resp_b = await asyncio.gather(
-            _enroll("race-host-a"), _enroll("race-host-b")
-        )
+        resp_a, resp_b = await asyncio.gather(_enroll("race-host-a"), _enroll("race-host-b"))
 
         statuses = sorted([resp_a.status_code, resp_b.status_code])
         assert statuses == [201, 409], (
@@ -184,9 +192,7 @@ class TestEnrollAgentConcurrency:
         key_row = agent_pg_db(agent_pg_db.enrollment_keys.key_hash == key_hash).select().first()
         assert key_row.is_used is True
 
-        agents = agent_pg_db(
-            agent_pg_db.access_agents.enrollment_key_hash == key_hash
-        ).select()
+        agents = agent_pg_db(agent_pg_db.access_agents.enrollment_key_hash == key_hash).select()
         assert len(agents) == 1
         assert key_row.used_by_agent == agents[0].id
 
@@ -198,7 +204,7 @@ class TestEnrollAgentConcurrency:
         fast-path check, not just the race-path conditional UPDATE."""
         raw_key = "ENROLL-SEQUENTIAL-TEST-KEY-0002"
         key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
-        expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+        expires_at = datetime.now(UTC) + timedelta(hours=24)
         admin_id = _seed_auth_user(agent_pg_db, email="sequential-admin@example.com")
 
         agent_pg_db.enrollment_keys.insert(
@@ -206,7 +212,7 @@ class TestEnrollAgentConcurrency:
             created_by=admin_id,
             expires_at=expires_at,
             is_used=False,
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         agent_pg_db.commit()
 

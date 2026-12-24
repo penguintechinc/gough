@@ -14,22 +14,21 @@ from __future__ import annotations
 
 import hashlib
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 import requests
 import requests_mock as rm_module
-
 from app.clients import redfish as redfish_mod
 from app.clients.redfish import (
+    DEFAULT_CREDENTIAL_PAIRS,
     BMCAuthFailure,
     BMCCertPinMismatch,
     BMCDefaultCredentialsDetected,
     BMCFirmwareUpdateFailed,
     BMCOperationFailed,
     BMCUnreachable,
-    DEFAULT_CREDENTIAL_PAIRS,
     FirmwareComponent,
     RedfishClient,
     SelEntry,
@@ -42,7 +41,6 @@ from app.clients.redfish import (
     _to_float,
 )
 
-
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
@@ -54,7 +52,7 @@ class _FakeNodeBmc:
     def __init__(
         self,
         node_id: int = 42,
-        cert_fingerprint: Optional[str] = None,
+        cert_fingerprint: str | None = None,
         session_ttl_sec: int = 1800,
     ) -> None:
         self.node_id = node_id
@@ -86,7 +84,7 @@ class _FakeRedis:
     def get(self, key: str) -> Any:
         return self.store.get(key)
 
-    def set(self, key: str, value: Any, ex: Optional[int] = None, nx: bool = False) -> Any:
+    def set(self, key: str, value: Any, ex: int | None = None, nx: bool = False) -> Any:
         self.store[key] = value
         return True
 
@@ -138,7 +136,7 @@ def patch_tls_handshake(monkeypatch: pytest.MonkeyPatch):
         def __init__(self, der: bytes) -> None:
             self._der = der
 
-        def __enter__(self) -> "_FakeTLS":
+        def __enter__(self) -> _FakeTLS:
             return self
 
         def __exit__(self, *_args: Any) -> None:
@@ -148,7 +146,7 @@ def patch_tls_handshake(monkeypatch: pytest.MonkeyPatch):
             return self._der if binary_form else b""
 
     class _FakeSocket:
-        def __enter__(self) -> "_FakeSocket":
+        def __enter__(self) -> _FakeSocket:
             return self
 
         def __exit__(self, *_args: Any) -> None:
@@ -279,10 +277,15 @@ class TestCertPinning:
         with rm_module.Mocker() as m:
             # All default-cred probes fail (401)
             m.post("https://bmc.test/redfish/v1/SessionService/Sessions", status_code=401)
-            m.get("https://bmc.test/redfish/v1/", status_code=200, json={"RedfishVersion": "1.13.0"})
+            m.get(
+                "https://bmc.test/redfish/v1/", status_code=200, json={"RedfishVersion": "1.13.0"}
+            )
             client = RedfishClient(
-                "https://bmc.test", vault, node_bmc,
-                audit_writer=audit, nats_publisher=fake_nats,
+                "https://bmc.test",
+                vault,
+                node_bmc,
+                audit_writer=audit,
+                nats_publisher=fake_nats,
             )
             fp = client.first_connect()
             assert fp == _DEFAULT_FP
@@ -304,18 +307,14 @@ class TestCertPinning:
         with rm_module.Mocker() as m:
             m.post("https://bmc.test/redfish/v1/SessionService/Sessions", status_code=401)
             m.get("https://bmc.test/redfish/v1/", status_code=200, json={})
-            client = RedfishClient(
-                "https://bmc.test", vault, node_bmc, audit_writer=audit
-            )
+            client = RedfishClient("https://bmc.test", vault, node_bmc, audit_writer=audit)
             client.first_connect()
             # Mutate the live cert; subsequent connect should fail.
             patch_tls_handshake["der"] = _OTHER_DER
             with pytest.raises(BMCCertPinMismatch):
                 client._request("GET", "/redfish/v1/")
 
-    def test_unreachable_when_handshake_fails(
-        self, patch_tls_handshake, vault, node_bmc
-    ) -> None:
+    def test_unreachable_when_handshake_fails(self, patch_tls_handshake, vault, node_bmc) -> None:
         patch_tls_handshake["fail"] = b"no route to host"
         with rm_module.Mocker():
             client = RedfishClient("https://bmc.test", vault, node_bmc)
@@ -327,8 +326,11 @@ class TestCertPinning:
     ) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP
         client = RedfishClient(
-            "https://bmc.test", vault, node_bmc,
-            audit_writer=audit, redis_client=fake_redis,
+            "https://bmc.test",
+            vault,
+            node_bmc,
+            audit_writer=audit,
+            redis_client=fake_redis,
         )
         fake_redis.store["bmc:42:session"] = "x|y|99999999999"
         new_fp = _OTHER_FP
@@ -366,19 +368,19 @@ class TestDefaultCredentialRefusal:
             m.post("https://bmc.test/redfish/v1/SessionService/Sessions", json=post_callback)
             m.delete(rm_module.ANY, status_code=204)
             client = RedfishClient(
-                "https://bmc.test", vault, node_bmc,
-                audit_writer=audit, nats_publisher=fake_nats, cluster_id="c1",
+                "https://bmc.test",
+                vault,
+                node_bmc,
+                audit_writer=audit,
+                nats_publisher=fake_nats,
+                cluster_id="c1",
             )
             with pytest.raises(BMCDefaultCredentialsDetected) as exc:
                 client.first_connect()
             assert exc.value.username == "root"
             assert node_bmc.factory_creds_detected is True
-            assert any(
-                ev[0] == "gough.bmc.default_credentials" for ev in fake_nats.events
-            )
-            assert any(
-                e["action"] == "bmc.default_credentials_detected" for e in audit.events
-            )
+            assert any(ev[0] == "gough.bmc.default_credentials" for ev in fake_nats.events)
+            assert any(e["action"] == "bmc.default_credentials_detected" for e in audit.events)
 
     def test_default_credential_pairs_cover_known_vendors(self) -> None:
         users = {pair[0] for pair in DEFAULT_CREDENTIAL_PAIRS}
@@ -402,16 +404,12 @@ class TestSessionCacheAndLogin:
             json={},
         )
 
-    def test_login_caches_in_redis(
-        self, patch_tls_handshake, vault, node_bmc, fake_redis
-    ) -> None:
+    def test_login_caches_in_redis(self, patch_tls_handshake, vault, node_bmc, fake_redis) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP  # skip TOFU
         with rm_module.Mocker() as m:
             self._setup_login(m)
             m.get("https://bmc.test/redfish/v1/", status_code=200, json={})
-            client = RedfishClient(
-                "https://bmc.test", vault, node_bmc, redis_client=fake_redis
-            )
+            client = RedfishClient("https://bmc.test", vault, node_bmc, redis_client=fake_redis)
             client._request("GET", "/redfish/v1/")
             assert "bmc:42:session" in fake_redis.store
             assert fake_redis.store["bmc:42:session"].startswith("tok-1|")
@@ -426,9 +424,7 @@ class TestSessionCacheAndLogin:
         )
         with rm_module.Mocker() as m:
             m.get("https://bmc.test/redfish/v1/", status_code=200, json={"x": 1})
-            client = RedfishClient(
-                "https://bmc.test", vault, node_bmc, redis_client=fake_redis
-            )
+            client = RedfishClient("https://bmc.test", vault, node_bmc, redis_client=fake_redis)
             result = client._request("GET", "/redfish/v1/")
             assert result.body == {"x": 1}
             # Vault was never consulted because session was cached.
@@ -442,9 +438,7 @@ class TestSessionCacheAndLogin:
         with rm_module.Mocker() as m:
             self._setup_login(m)
             m.get("https://bmc.test/redfish/v1/", status_code=200, json={})
-            client = RedfishClient(
-                "https://bmc.test", vault, node_bmc, redis_client=fake_redis
-            )
+            client = RedfishClient("https://bmc.test", vault, node_bmc, redis_client=fake_redis)
             client._request("GET", "/redfish/v1/")
             # Login was performed → vault consulted twice (user + pass)
             assert len(vault.calls) == 2
@@ -469,9 +463,7 @@ class TestSessionCacheAndLogin:
         with rm_module.Mocker() as m:
             self._setup_login(m)
             m.get("https://bmc.test/redfish/v1/Systems/1", json=get_handler)
-            client = RedfishClient(
-                "https://bmc.test", vault, node_bmc, redis_client=fake_redis
-            )
+            client = RedfishClient("https://bmc.test", vault, node_bmc, redis_client=fake_redis)
             result = client._request("GET", "/redfish/v1/Systems/1")
             assert result.body == {"ok": True}
             assert call_count["n"] == 2
@@ -489,9 +481,7 @@ class TestSessionCacheAndLogin:
             with pytest.raises(BMCAuthFailure):
                 client._login()
 
-    def test_login_missing_token_header_raises(
-        self, patch_tls_handshake, vault, node_bmc
-    ) -> None:
+    def test_login_missing_token_header_raises(self, patch_tls_handshake, vault, node_bmc) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP
         with rm_module.Mocker() as m:
             m.post(
@@ -531,18 +521,14 @@ class TestVaultLookup:
         with pytest.raises(ValueError, match="must be 'path#field'"):
             client._read_credentials()
 
-    def test_missing_field_raises_auth_failure(
-        self, patch_tls_handshake, node_bmc
-    ) -> None:
+    def test_missing_field_raises_auth_failure(self, patch_tls_handshake, node_bmc) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP
         empty_vault = _FakeVault({"secret/gough/c1/nodes/42/bmc": {"password": "p"}})
         client = RedfishClient("https://bmc.test", empty_vault, node_bmc)
         with pytest.raises(BMCAuthFailure, match="missing field"):
             client._read_credentials()
 
-    def test_empty_value_raises_auth_failure(
-        self, patch_tls_handshake, node_bmc
-    ) -> None:
+    def test_empty_value_raises_auth_failure(self, patch_tls_handshake, node_bmc) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP
         empty_vault = _FakeVault(
             {"secret/gough/c1/nodes/42/bmc": {"username": "", "password": "p"}}
@@ -551,9 +537,7 @@ class TestVaultLookup:
         with pytest.raises(BMCAuthFailure, match="empty"):
             client._read_credentials()
 
-    def test_dict_response_supported(
-        self, patch_tls_handshake, node_bmc
-    ) -> None:
+    def test_dict_response_supported(self, patch_tls_handshake, node_bmc) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP
 
         class DictVault:
@@ -665,8 +649,7 @@ class TestSensors:
                 "https://bmc.test/redfish/v1/Chassis/1/Thermal",
                 json={
                     "Temperatures": [
-                        {"Name": "CPU1", "ReadingCelsius": 65.0,
-                         "Status": {"Health": "OK"}}
+                        {"Name": "CPU1", "ReadingCelsius": 65.0, "Status": {"Health": "OK"}}
                     ],
                     "Fans": [{"Name": "Fan1", "Reading": 4500, "ReadingUnits": "RPM"}],
                 },
@@ -675,8 +658,7 @@ class TestSensors:
                 "https://bmc.test/redfish/v1/Chassis/1/Power",
                 json={
                     "PowerSupplies": [
-                        {"Name": "PSU1", "PowerOutputWatts": 250.0,
-                         "Status": {"Health": "OK"}}
+                        {"Name": "PSU1", "PowerOutputWatts": 250.0, "Status": {"Health": "OK"}}
                     ],
                     "Voltages": [{"Name": "V1", "ReadingVolts": 12.0}],
                 },
@@ -689,9 +671,7 @@ class TestSensors:
 
 
 class TestSelLog:
-    def test_get_sel_log(
-        self, patch_tls_handshake, vault, node_bmc, audit, fake_redis
-    ) -> None:
+    def test_get_sel_log(self, patch_tls_handshake, vault, node_bmc, audit, fake_redis) -> None:
         with rm_module.Mocker() as m:
             client = _client_pinned(patch_tls_handshake, vault, node_bmc, audit, fake_redis, m)
             m.get(
@@ -732,8 +712,13 @@ class TestFirmwareInventory:
             )
             m.get(
                 "https://bmc.test/redfish/v1/UpdateService/FirmwareInventory/BIOS",
-                json={"Id": "BIOS", "Name": "System BIOS", "Version": "2.10",
-                      "Updateable": True, "Manufacturer": "Dell"},
+                json={
+                    "Id": "BIOS",
+                    "Name": "System BIOS",
+                    "Version": "2.10",
+                    "Updateable": True,
+                    "Manufacturer": "Dell",
+                },
             )
             m.get(
                 "https://bmc.test/redfish/v1/UpdateService/FirmwareInventory/BMC",
@@ -758,9 +743,7 @@ class TestUpdateFirmware:
             )
             task_id = client.update_firmware("BIOS", "https://lvfs/example.bin")
             assert task_id == "abc-123"
-            assert any(
-                e["action"] == "bmc.firmware_update_submitted" for e in audit.events
-            )
+            assert any(e["action"] == "bmc.firmware_update_submitted" for e in audit.events)
 
     def test_update_firmware_missing_task_id_raises(
         self, patch_tls_handshake, vault, node_bmc, audit, fake_redis
@@ -831,7 +814,9 @@ class TestCapabilities:
                             "target": "/redfish/v1/UpdateService/Actions/UpdateService.SimpleUpdate"
                         }
                     },
-                    "FirmwareInventory": {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory"},
+                    "FirmwareInventory": {
+                        "@odata.id": "/redfish/v1/UpdateService/FirmwareInventory"
+                    },
                 },
             )
             caps = client.get_capabilities()
@@ -843,9 +828,7 @@ class TestCapabilities:
 
 
 class TestCloseAndCtxManager:
-    def test_context_manager_closes(
-        self, patch_tls_handshake, vault, node_bmc
-    ) -> None:
+    def test_context_manager_closes(self, patch_tls_handshake, vault, node_bmc) -> None:
         node_bmc.cert_fingerprint = _DEFAULT_FP
         with rm_module.Mocker():
             with RedfishClient("https://bmc.test", vault, node_bmc) as client:
@@ -877,8 +860,11 @@ class TestAuditFailureIsolation:
                 status_code=204,
             )
             client = RedfishClient(
-                "https://bmc.test", vault, node_bmc,
-                audit_writer=BadAudit(), redis_client=fake_redis,
+                "https://bmc.test",
+                vault,
+                node_bmc,
+                audit_writer=BadAudit(),
+                redis_client=fake_redis,
             )
             client.power_on()  # must not raise
 
@@ -895,8 +881,11 @@ class TestPinCallback:
             m.post("https://bmc.test/redfish/v1/SessionService/Sessions", status_code=401)
             m.get("https://bmc.test/redfish/v1/", status_code=200, json={})
             client = RedfishClient(
-                "https://bmc.test", vault, node_bmc,
-                audit_writer=audit, on_fingerprint_pinned=captured,
+                "https://bmc.test",
+                vault,
+                node_bmc,
+                audit_writer=audit,
+                on_fingerprint_pinned=captured,
             )
             client.first_connect()
             captured.assert_called_once_with(_DEFAULT_FP)

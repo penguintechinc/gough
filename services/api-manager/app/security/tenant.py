@@ -6,9 +6,7 @@ Layer 4: Postgres GUC (app.current_tenant) for RLS policies.
 
 from __future__ import annotations
 
-from typing import Optional
 from pydantic import BaseModel, Field
-
 
 # ==============================================================================
 # Constants
@@ -22,23 +20,25 @@ DEFAULT_TENANT: str = "__default__"
 # Data Models
 # ==============================================================================
 
+
 class TenantContext(BaseModel):
     """Tenant context extracted from JWT + current request."""
 
     tenant_id: str = Field(..., min_length=1, description="Tenant ID from JWT claim")
     cross_tenant: bool = Field(
-        default=False,
-        description="Super-admin override to access cross-tenant data"
+        default=False, description="Super-admin override to access cross-tenant data"
     )
 
     class Config:
         """Pydantic config."""
+
         frozen = True
 
 
 # ==============================================================================
 # Exceptions
 # ==============================================================================
+
 
 class TenantClaimMissingError(Exception):
     """Raised when tenant claim is missing from JWT payload."""
@@ -56,6 +56,7 @@ class TenantMismatchError(Exception):
 # Tenant Extraction & Validation
 # ==============================================================================
 
+
 def extract_tenant_from_jwt(payload: dict) -> TenantContext:
     """Extract and validate tenant context from JWT payload.
 
@@ -71,16 +72,14 @@ def extract_tenant_from_jwt(payload: dict) -> TenantContext:
     tenant_id = payload.get(TENANT_CLAIM_NAME)
 
     if not tenant_id or not isinstance(tenant_id, str):
-        raise TenantClaimMissingError(
-            f"JWT missing or invalid {TENANT_CLAIM_NAME} claim"
-        )
+        raise TenantClaimMissingError(f"JWT missing or invalid {TENANT_CLAIM_NAME} claim")
 
     cross_tenant = payload.get("cross_tenant", False) is True
 
     return TenantContext(tenant_id=tenant_id, cross_tenant=cross_tenant)
 
 
-def assert_tenant_match(token_tenant: str, body_tenant: Optional[str]) -> None:
+def assert_tenant_match(token_tenant: str, body_tenant: str | None) -> None:
     """Validate request body tenant_id matches JWT tenant claim.
 
     Used by handlers that accept tenant_id in request body to prevent
@@ -95,8 +94,7 @@ def assert_tenant_match(token_tenant: str, body_tenant: Optional[str]) -> None:
     """
     if body_tenant is not None and body_tenant != token_tenant:
         raise TenantMismatchError(
-            f"Request body tenant_id ({body_tenant}) "
-            f"does not match JWT tenant ({token_tenant})"
+            f"Request body tenant_id ({body_tenant}) does not match JWT tenant ({token_tenant})"
         )
 
 

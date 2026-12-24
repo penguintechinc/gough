@@ -9,12 +9,11 @@ from __future__ import annotations
 import datetime
 
 import pytest
+from app.security.credentials import InvalidCredentialError, validate_service_svid
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-
-from app.security.credentials import validate_service_svid, InvalidCredentialError
 
 SPIFFE_ID = "spiffe://penguintech.io/prod/discovery-agent"
 
@@ -29,7 +28,7 @@ def _pem(cert: x509.Certificate) -> str:
 
 def _make_ca(key, *, is_ca=True):
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "gough-test-ca")])
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     return (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -44,7 +43,7 @@ def _make_ca(key, *, is_ca=True):
 
 
 def _make_svid(ca_key, ca_cert, leaf_key, *, valid=True):
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     if valid:
         nb, na = now - datetime.timedelta(hours=1), now + datetime.timedelta(hours=1)
     else:  # expired

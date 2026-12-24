@@ -32,10 +32,10 @@ import re
 import string
 import time
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
-from quart import Blueprint, Response, g, request, current_app
+from quart import Blueprint, Response, current_app, g, request
 
 from .. import metrics as _metrics
 from ..db.run_db import run_db
@@ -116,11 +116,11 @@ FLAG_SPIRE_JOIN_TOKEN_ISSUANCE = "gough.node-spire-join-token-issuance"
 # ---------------------------------------------------------------------------
 
 
-def _iso(dt: Optional[datetime]) -> Optional[str]:
+def _iso(dt: datetime | None) -> str | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.isoformat().replace("+00:00", "Z")
 
 
@@ -143,6 +143,7 @@ def _get_firmware_type_from_hardware_json(node: Any) -> Any:
     if isinstance(hw_json, str):
         try:
             import json
+
             hw_json = json.loads(hw_json)
         except (ValueError, TypeError):
             return None
@@ -231,7 +232,7 @@ def _decode_cursor(cursor: str) -> tuple[int, datetime]:
         node_id = int(payload["id"])
         ts = datetime.fromisoformat(payload["ts"])
         if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
+            ts = ts.replace(tzinfo=UTC)
         return node_id, ts
     except Exception as exc:
         raise ValueError(f"Invalid cursor: {exc}") from exc
@@ -287,10 +288,11 @@ async def _nats_publish_safe(subject: str, payload: dict[str, Any], tenant_id: s
     try:
         from ..clients.nats import NatsClient  # type: ignore[import]
 
-        client: Optional[NatsClient] = getattr(g, "nats_client", None)
+        client: NatsClient | None = getattr(g, "nats_client", None)
         if client is None:
             # Try app-level singleton stored by factory
             from quart import current_app  # type: ignore[import]
+
             client = getattr(current_app, "nats_client", None)
 
         if client is None:
@@ -322,7 +324,7 @@ def _audit_log(action: str, resource_id: str, *, before: Any = None, after: Any 
 
         db.audit_events.insert(
             id=str(_uuid.uuid4()),
-            ts=datetime.now(timezone.utc),
+            ts=datetime.now(UTC),
             cluster_id=os.getenv("GOUGH_CLUSTER_ID", "default"),
             tenant_id=_current_tenant_id(),
             actor_sub=_actor_sub(),
@@ -368,18 +370,19 @@ async def discover_node():
 
     # Lazy import to avoid circular imports at module load
     from ..security.credentials import (
-        validate_one_time_bootstrap_token,
-        InvalidCredentialError,
         ExpiredCredentialError,
+        InvalidCredentialError,
         OneTimeTokenReplayError,
+        validate_one_time_bootstrap_token,
     )
 
     # Resolve Redis client — graceful fallback to DB nonce store
     vault_client: Any = None
     redis_client: Any = None
-    signing_secret: Optional[str] = None
+    signing_secret: str | None = None
     try:
         from quart import current_app  # type: ignore[import]
+
         vault_client = getattr(current_app, "vault_client", None)
         redis_client = getattr(current_app, "redis_client", None)
         # HS256-minted bootstrap tokens are verified with this shared secret;
@@ -437,7 +440,7 @@ async def discover_node():
     # ------------------------------------------------------------------
     db = get_db()
     tenant_id = "__default__"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Regression: gh-22. The whole read-detect-upsert-commit sequence below
     # is one unit of work -- a penguin-dal connection checkout isn't safe
@@ -452,9 +455,7 @@ async def discover_node():
         existing_by_mac = None
         try:
             existing_by_dmi = db(db.nodes.dmi_uuid == body.dmi_uuid).select().first()
-            existing_by_mac = db(
-                db.nodes.primary_nic_mac == body.primary_nic_mac
-            ).select().first()
+            existing_by_mac = db(db.nodes.primary_nic_mac == body.primary_nic_mac).select().first()
         except Exception:  # noqa: BLE001 — table may be minimal on test DBs
             pass
 
@@ -582,9 +583,9 @@ async def discover_node():
     # ------------------------------------------------------------------
     # 5. Issue a SPIRE join token for the node (helper phase)
     # ------------------------------------------------------------------
-    spire_join_token: Optional[str] = None
+    spire_join_token: str | None = None
     try:
-        from ..clients.spire import SpireClient, SpireRegistrationEntry, SpireRegistrationFailed
+        from ..clients.spire import SpireClient, SpireRegistrationEntry
 
         cluster_id = os.getenv("GOUGH_CLUSTER_ID", "default")
         trust_domain = os.getenv("GOUGH_SPIRE_TRUST_DOMAIN", f"gough.{cluster_id}")
@@ -613,9 +614,7 @@ async def discover_node():
             # -joinToken on first boot. Both calls shell out to
             # spire-server, so keep them off the event loop.
             entry_id = await asyncio.to_thread(spire.register_workload, entry)
-            spire_join_token = await asyncio.to_thread(
-                spire.generate_join_token, spiffe_id, 3600
-            )
+            spire_join_token = await asyncio.to_thread(spire.generate_join_token, spiffe_id, 3600)
             _metrics.spire_join_token_issued_total.labels(result="success").inc()
             log.info(
                 "Issued real SPIRE join token for node_id=%s dmi_uuid=%s entry_id=%s",
@@ -645,9 +644,7 @@ async def discover_node():
     # ------------------------------------------------------------------
     cluster_id = os.getenv("GOUGH_CLUSTER_ID", "default")
     trust_domain = os.getenv("GOUGH_SPIRE_TRUST_DOMAIN", f"gough.{cluster_id}")
-    control_tunnel_endpoint = os.getenv(
-        "GOUGH_CONTROL_TUNNEL_ENDPOINT", "grpcs://api-manager:8443"
-    )
+    control_tunnel_endpoint = os.getenv("GOUGH_CONTROL_TUNNEL_ENDPOINT", "grpcs://api-manager:8443")
     control_tunnel_spiffe_id = f"spiffe://{trust_domain}/api-manager"
 
     return envelope_success(
@@ -681,12 +678,10 @@ class _DbNonceStore:
         """Return True if the key was newly set (nonce not yet used)."""
         nonce = key.removeprefix("bootstrap:nonce:")
         try:
-            existing = self._db(
-                self._db.bootstrap_nonces.nonce == nonce
-            ).select().first()
+            existing = self._db(self._db.bootstrap_nonces.nonce == nonce).select().first()
             if existing:
                 return False  # already used
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             from datetime import timedelta
 
             self._db.bootstrap_nonces.insert(
@@ -758,8 +753,8 @@ async def list_nodes():
 
     # Parse cursor
     cursor_raw = args.get("cursor")
-    cursor_after_id: Optional[int] = None
-    cursor_after_ts: Optional[datetime] = None
+    cursor_after_id: int | None = None
+    cursor_after_ts: datetime | None = None
     if cursor_raw:
         try:
             cursor_after_id, cursor_after_ts = _decode_cursor(cursor_raw)
@@ -817,20 +812,20 @@ async def list_nodes():
             if row_ts is None:
                 continue
             if row_ts.tzinfo is None:
-                row_ts = row_ts.replace(tzinfo=timezone.utc)
+                row_ts = row_ts.replace(tzinfo=UTC)
             if (row_ts, _g(row, "id")) > (cursor_after_ts, cursor_after_id):
                 filtered.append(row)
         rows = filtered
 
     # Resolve next_cursor
-    next_cursor: Optional[str] = None
+    next_cursor: str | None = None
     out_rows = list(rows)
     if len(out_rows) > page_size:
         out_rows = out_rows[:page_size]
         last = out_rows[-1]
-        last_ts = _g(last, "created_at") or datetime.now(timezone.utc)
+        last_ts = _g(last, "created_at") or datetime.now(UTC)
         if last_ts.tzinfo is None:
-            last_ts = last_ts.replace(tzinfo=timezone.utc)
+            last_ts = last_ts.replace(tzinfo=UTC)
         next_cursor = _encode_cursor(_g(last, "id"), last_ts)
 
     serialised = [_serialize_node(r, include_hw=False) for r in out_rows]
@@ -850,6 +845,7 @@ async def list_nodes():
 async def get_node(node_id: int):
     """Return full node detail including hardware_json."""
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -889,6 +885,7 @@ async def patch_node(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -910,7 +907,7 @@ async def patch_node(node_id: int):
             403,
         )
 
-    updates: dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    updates: dict[str, Any] = {"updated_at": datetime.now(UTC)}
     if body.name is not None:
         updates["name"] = body.name
     if body.ipv4_static is not None:
@@ -937,9 +934,7 @@ async def patch_node(node_id: int):
     # the race past the fast-path check above.
     def _apply_update() -> tuple[str, Any]:
         if body.name is not None:
-            collision = db(
-                (db.nodes.name == body.name) & (db.nodes.id != node_id)
-            ).select().first()
+            collision = db((db.nodes.name == body.name) & (db.nodes.id != node_id)).select().first()
             if collision:
                 return "conflict", None
 
@@ -952,9 +947,9 @@ async def patch_node(node_id: int):
             if body.name is not None:
                 # uq_nodes_tenant_name violation from a concurrent PATCH
                 # that won the race past the fast-path check above.
-                still_colliding = db(
-                    (db.nodes.name == body.name) & (db.nodes.id != node_id)
-                ).select().first()
+                still_colliding = (
+                    db((db.nodes.name == body.name) & (db.nodes.id != node_id)).select().first()
+                )
                 if still_colliding:
                     return "conflict", None
             log.exception("Error patching node %s: %s", node_id, exc)
@@ -992,6 +987,7 @@ async def reject_node(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1026,7 +1022,7 @@ async def reject_node(node_id: int):
             db(db.nodes.id == node_id).update(
                 state="rejected",
                 posture="rejected",
-                updated_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(UTC),
             )
             db.commit()
             return True, None
@@ -1043,12 +1039,13 @@ async def reject_node(node_id: int):
     # insert+commit -- run it off the event loop too.
     await run_db(
         lambda: _audit_log(
-            "node.reject", str(node_id), before=before, after={"state": "rejected", "reason": body.reason}
+            "node.reject",
+            str(node_id),
+            before=before,
+            after={"state": "rejected", "reason": body.reason},
         )
     )
-    return envelope_success(
-        {"node_id": node_id, "state": "rejected", "reason": body.reason}
-    )
+    return envelope_success({"node_id": node_id, "state": "rejected", "reason": body.reason})
 
 
 # ---------------------------------------------------------------------------
@@ -1056,7 +1053,7 @@ async def reject_node(node_id: int):
 # ---------------------------------------------------------------------------
 
 
-def _get_assignments_table(db: Any) -> tuple[Optional[Any], Optional[str]]:
+def _get_assignments_table(db: Any) -> tuple[Any | None, str | None]:
     """Return the biome assignments table and its egg-id field name.
 
     ``node_egg_assignments`` is the only real, baseline-created assignments
@@ -1107,6 +1104,7 @@ async def deploy_node(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1140,9 +1138,7 @@ async def deploy_node(node_id: int):
                 f"another node requires additional licensed nodes.",
                 details={
                     "active_nodes": active,
-                    "allowed_nodes": (
-                        allowance if allowance != float("inf") else "unlimited"
-                    ),
+                    "allowed_nodes": (allowance if allowance != float("inf") else "unlimited"),
                     "node_id": node_id,
                 },
             )
@@ -1153,8 +1149,7 @@ async def deploy_node(node_id: int):
         try:
             if hasattr(db, "disks"):
                 return db(
-                    (db.disks.node_id == node_id)
-                    & (db.disks.smart_status == "failed")
+                    (db.disks.node_id == node_id) & (db.disks.smart_status == "failed")
                 ).select()
         except Exception as exc:  # noqa: BLE001
             log.warning("SMART status check failed (non-fatal): %s", exc)
@@ -1169,7 +1164,7 @@ async def deploy_node(node_id: int):
         )
 
     # Validate biome IDs exist
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     tenant_id = _g(node, "tenant_id", "__default__")
 
     assign_tbl, biome_field = _get_assignments_table(db)
@@ -1186,27 +1181,35 @@ async def deploy_node(node_id: int):
         ids: list[int] = []
         try:
             for spec in body.biome_assignments:
-                biome = db(db.biomes.id == spec.biome_id).select().first() if hasattr(db, "biomes") else None
+                biome = (
+                    db(db.biomes.id == spec.biome_id).select().first()
+                    if hasattr(db, "biomes")
+                    else None
+                )
                 if not biome:
                     return {"ok": False, "kind": "biome_not_found", "biome_id": spec.biome_id}
 
                 # Skip if already pending/deploying/ready
-                existing = db(
-                    (assign_tbl.node_id == node_id)
-                    & (getattr(assign_tbl, biome_field) == spec.biome_id)
-                    & (
-                        assign_tbl.status.belongs(
-                            ["pending", "deploying", "ready", "draining"]
-                        )
+                existing = (
+                    db(
+                        (assign_tbl.node_id == node_id)
+                        & (getattr(assign_tbl, biome_field) == spec.biome_id)
+                        & (assign_tbl.status.belongs(["pending", "deploying", "ready", "draining"]))
                     )
-                ).select().first()
+                    .select()
+                    .first()
+                )
                 if existing:
                     ids.append(int(_g(existing, "id")))
                     continue
 
                 # Build insert dict with the correct field names
                 # Map biome field names: biome_id → egg_id, depends_on_biome_instance_id → depends_on_egg_instance_id
-                depends_field = "depends_on_egg_instance_id" if biome_field == "egg_id" else "depends_on_biome_instance_id"
+                depends_field = (
+                    "depends_on_egg_instance_id"
+                    if biome_field == "egg_id"
+                    else "depends_on_biome_instance_id"
+                )
                 insert_data = {
                     "node_id": node_id,
                     biome_field: spec.biome_id,
@@ -1266,9 +1269,7 @@ async def deploy_node(node_id: int):
 
                     vault_client = VaultClient()
                 except ValueError as exc:
-                    log.warning(
-                        "Vault unavailable for plan compilation (non-fatal): %s", exc
-                    )
+                    log.warning("Vault unavailable for plan compilation (non-fatal): %s", exc)
 
             compiler = PlanCompiler(
                 db_session=db,
@@ -1278,8 +1279,7 @@ async def deploy_node(node_id: int):
             )
             plan_request = PlanRequest(
                 biome_assignments=[
-                    BiomeAssignmentRef(biome_id=spec.biome_id)
-                    for spec in body.biome_assignments
+                    BiomeAssignmentRef(biome_id=spec.biome_id) for spec in body.biome_assignments
                 ],
                 disk_plan=DiskPlanInput(**(body.disk_plan or {})),
                 reason=body.reason or "",
@@ -1320,8 +1320,7 @@ async def deploy_node(node_id: int):
             log.warning("plan_compiler invocation failed (non-fatal): %s", exc)
     else:
         log.debug(
-            "Plan compiler Phase B wiring disabled by flag; skipping invocation "
-            "for node_id=%s",
+            "Plan compiler Phase B wiring disabled by flag; skipping invocation for node_id=%s",
             node_id,
         )
 
@@ -1376,6 +1375,7 @@ async def evacuate_node(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1401,6 +1401,7 @@ async def evacuate_node(node_id: int):
     safety_note = "Safety envelope evaluated successfully."
     try:
         from ..workers.migration_engine import evaluate_safety
+
         result = await evaluate_safety(node_id=node_id)
         safety_ok = bool(result.get("safe", True))
         safety_note = result.get("note", "")
@@ -1453,7 +1454,7 @@ async def post_node_event(node_id: int):
     ``gough.node.{id}.events``.
     """
     # Validate service SVID
-    peer_cert_pem: Optional[str] = getattr(request, "peer_cert_pem", None)
+    peer_cert_pem: str | None = getattr(request, "peer_cert_pem", None)
     if peer_cert_pem is None:
         return envelope_error(
             "unauthorized",
@@ -1461,11 +1462,12 @@ async def post_node_event(node_id: int):
             401,
         )
     else:
-        from ..security.credentials import validate_service_svid, InvalidCredentialError
+        from ..security.credentials import InvalidCredentialError, validate_service_svid
 
-        trust_bundle_pem: Optional[str] = None
+        trust_bundle_pem: str | None = None
         try:
             from quart import current_app  # type: ignore[import]
+
             trust_bundle_pem = getattr(current_app, "spire_trust_bundle", None)
         except Exception:  # noqa: BLE001
             pass
@@ -1501,6 +1503,7 @@ async def post_node_event(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1510,13 +1513,13 @@ async def post_node_event(node_id: int):
     if not node:
         return err_not_found(f"Node {node_id} not found")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     event_ts: datetime
     if body.timestamp:
         try:
             event_ts = datetime.fromisoformat(body.timestamp)
             if event_ts.tzinfo is None:
-                event_ts = event_ts.replace(tzinfo=timezone.utc)
+                event_ts = event_ts.replace(tzinfo=UTC)
         except ValueError:
             event_ts = now
     else:
@@ -1556,7 +1559,7 @@ async def post_node_event(node_id: int):
     ok, result = await run_db(_persist_event)
     if not ok:
         return err_internal(str(result))
-    event_id: Optional[int] = result
+    event_id: int | None = result
 
     tenant_id = _g(node, "tenant_id", "__default__")
     try:
@@ -1619,6 +1622,7 @@ async def decommission_node(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1644,7 +1648,7 @@ async def decommission_node(node_id: int):
         try:
             db(db.nodes.id == node_id).update(
                 state="decommissioned",
-                updated_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(UTC),
             )
             db.commit()
             return True, None
@@ -1667,9 +1671,7 @@ async def decommission_node(node_id: int):
             after={"state": "decommissioned", "reason": body.reason},
         )
     )
-    return envelope_success(
-        {"node_id": node_id, "state": "decommissioned", "reason": body.reason}
-    )
+    return envelope_success({"node_id": node_id, "state": "decommissioned", "reason": body.reason})
 
 
 # ---------------------------------------------------------------------------
@@ -1686,6 +1688,7 @@ async def get_node_tags(node_id: int):
     ``"operator"`` for operator-defined ones.  Operator wins on key collision.
     """
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1739,9 +1742,7 @@ async def get_node_tags(node_id: int):
     operator_tags, operator_keys = await run_db(_fetch_operator_tags)
 
     # Suppress auto tags whose key is shadowed by an operator tag
-    merged_auto = [
-        t for t in auto_tags if t["tag"].split(":")[0] not in operator_keys
-    ]
+    merged_auto = [t for t in auto_tags if t["tag"].split(":")[0] not in operator_keys]
 
     all_tags = merged_auto + operator_tags
     return envelope_success({"tags": all_tags, "total": len(all_tags)})
@@ -1772,6 +1773,7 @@ async def patch_node_tags(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1787,7 +1789,7 @@ async def patch_node_tags(node_id: int):
 
     actor = _actor_sub()
     tenant_id = _g(node, "tenant_id", "__default__")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Regression: gh-22. The removes-loop + adds-loop + commit is one unit
     # of work -- a penguin-dal connection checkout isn't safe to resume on
@@ -1806,11 +1808,15 @@ async def patch_node_tags(node_id: int):
             # Adds (upsert: insert if not exists)
             for entry in body.add:
                 if hasattr(db, "node_tags_operator"):
-                    existing = db(
-                        (db.node_tags_operator.node_id == node_id)
-                        & (db.node_tags_operator.tag_key == entry.tag_key)
-                        & (db.node_tags_operator.tag_value == entry.tag_value)
-                    ).select().first()
+                    existing = (
+                        db(
+                            (db.node_tags_operator.node_id == node_id)
+                            & (db.node_tags_operator.tag_key == entry.tag_key)
+                            & (db.node_tags_operator.tag_value == entry.tag_value)
+                        )
+                        .select()
+                        .first()
+                    )
                     if not existing:
                         db.node_tags_operator.insert(
                             node_id=node_id,
@@ -1868,6 +1874,7 @@ async def assign_biome_to_node(node_id: int):
     assert body is not None
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -1896,15 +1903,15 @@ async def assign_biome_to_node(node_id: int):
         return err_internal("node_egg_assignments table not available")
 
     def _check_existing() -> Any:
-        return db(
-            (assign_tbl.node_id == node_id)
-            & (getattr(assign_tbl, biome_field) == body.biome_id)
-            & (
-                assign_tbl.status.belongs(
-                    ["pending", "deploying", "ready", "draining"]
-                )
+        return (
+            db(
+                (assign_tbl.node_id == node_id)
+                & (getattr(assign_tbl, biome_field) == body.biome_id)
+                & (assign_tbl.status.belongs(["pending", "deploying", "ready", "draining"]))
             )
-        ).select().first()
+            .select()
+            .first()
+        )
 
     existing = await run_db(_check_existing)
     if existing:
@@ -1931,6 +1938,7 @@ async def assign_biome_to_node(node_id: int):
         )
 
     if body.depends_on_biome_instance_id is not None:
+
         def _fetch_dep() -> Any:
             return db(assign_tbl.id == body.depends_on_biome_instance_id).select().first()
 
@@ -1953,13 +1961,17 @@ async def assign_biome_to_node(node_id: int):
     def _insert_assignment() -> tuple[bool, Any]:
         try:
             # Map field names for backward-compat: egg_id → biome_id, depends_on_egg_instance_id → depends_on_biome_instance_id
-            depends_field = "depends_on_egg_instance_id" if biome_field == "egg_id" else "depends_on_biome_instance_id"
+            depends_field = (
+                "depends_on_egg_instance_id"
+                if biome_field == "egg_id"
+                else "depends_on_biome_instance_id"
+            )
             # ``created_at``/``updated_at`` are NOT NULL on the real
             # ``node_egg_assignments`` table with no server-side default (gh-21
             # regression: this insert used to omit them entirely, which never
             # surfaced against the phantom-table test fixtures' laxer
             # constraints -- against real Postgres it's a NotNullViolation).
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             insert_data = {
                 "node_id": node_id,
                 biome_field: body.biome_id,
@@ -1983,7 +1995,9 @@ async def assign_biome_to_node(node_id: int):
     if not ok:
         return err_internal(str(result))
 
-    return envelope_success({"assignment": _serialize_assignment(result, biome=biome)}, status_code=201)
+    return envelope_success(
+        {"assignment": _serialize_assignment(result, biome=biome)}, status_code=201
+    )
 
 
 @nodes_bp.route("/<int:node_id>/biomes", methods=["GET"])
@@ -1991,6 +2005,7 @@ async def assign_biome_to_node(node_id: int):
 async def list_node_biomes(node_id: int):
     """List biome assignments for a node (Sprint 2 — retained)."""
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -2022,7 +2037,11 @@ async def list_node_biomes(node_id: int):
         pairs: list[tuple[Any, Any]] = []
         for row in rows:
             biome_id = _g(row, biome_field)
-            biome = db(db.biomes.id == biome_id).select().first() if hasattr(db, "biomes") and biome_id else None
+            biome = (
+                db(db.biomes.id == biome_id).select().first()
+                if hasattr(db, "biomes") and biome_id
+                else None
+            )
             pairs.append((row, biome))
         return pairs
 
@@ -2037,6 +2056,7 @@ async def list_node_biomes(node_id: int):
 async def unassign_biome_from_node(node_id: int, biome_id: int):
     """Unassign a biome from a node (Sprint 2 — retained)."""
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -2058,15 +2078,15 @@ async def unassign_biome_from_node(node_id: int, biome_id: int):
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_assignment() -> Any:
-        return db(
-            (assign_tbl.node_id == node_id)
-            & (getattr(assign_tbl, biome_field) == biome_id)
-            & (
-                assign_tbl.status.belongs(
-                    ["pending", "deploying", "ready"]
-                )
+        return (
+            db(
+                (assign_tbl.node_id == node_id)
+                & (getattr(assign_tbl, biome_field) == biome_id)
+                & (assign_tbl.status.belongs(["pending", "deploying", "ready"]))
             )
-        ).select().first()
+            .select()
+            .first()
+        )
 
     row = await run_db(_fetch_assignment)
     if not row:
@@ -2078,7 +2098,7 @@ async def unassign_biome_from_node(node_id: int, biome_id: int):
         try:
             db(assign_tbl.id == row.id).update(
                 status="draining",
-                removed_at=datetime.now(timezone.utc),
+                removed_at=datetime.now(UTC),
             )
             db.commit()
             return True, None
@@ -2119,9 +2139,12 @@ async def get_node_cloud_init(node_id: int) -> Any:
     _VALID_BASELINES = {"native", "hybrid", "full-virtual"}
     baseline = (_req.args.get("baseline") or "native").lower()
     if baseline not in _VALID_BASELINES:
-        return err_bad_request(f"Invalid baseline; must be one of: {', '.join(sorted(_VALID_BASELINES))}")
+        return err_bad_request(
+            f"Invalid baseline; must be one of: {', '.join(sorted(_VALID_BASELINES))}"
+        )
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -2140,9 +2163,13 @@ async def get_node_cloud_init(node_id: int) -> Any:
     def _fetch_template() -> Any:
         try:
             if hasattr(db, "cloud_init_templates"):
-                return db(
-                    db.cloud_init_templates.is_default == True  # noqa: E712
-                ).select().first()
+                return (
+                    db(
+                        db.cloud_init_templates.is_default == True  # noqa: E712
+                    )
+                    .select()
+                    .first()
+                )
         except Exception as exc:  # noqa: BLE001
             log.warning("Error querying cloud_init_templates: %s", exc)
         return None
@@ -2189,7 +2216,7 @@ async def node_lxd_join(node_id: int) -> Any:
     if raw is None:
         return err_bad_request("JSON body required")
 
-    cluster_id_raw = (raw.get("cluster_id") or "")
+    cluster_id_raw = raw.get("cluster_id") or ""
     api_url = (raw.get("api_url") or "").strip()
     member_name = (raw.get("member_name") or "").strip()
 
@@ -2201,6 +2228,7 @@ async def node_lxd_join(node_id: int) -> Any:
         return err_bad_request("member_name is required")
 
     db = get_db()
+
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch_node() -> Any:
@@ -2217,9 +2245,7 @@ async def node_lxd_join(node_id: int) -> Any:
     from ..clients import lxd_extra
 
     try:
-        token = lxd_extra.mint_join_token(
-            cluster_id=str(cluster_id_raw), ttl_seconds=3600
-        )
+        token = lxd_extra.mint_join_token(cluster_id=str(cluster_id_raw), ttl_seconds=3600)
         lxd_extra.cluster_join(
             node_address=api_url,
             join_token=token.token,
@@ -2229,7 +2255,7 @@ async def node_lxd_join(node_id: int) -> Any:
     except lxd_extra.LXDError as exc:
         return envelope_error("lxd_join_failed", str(exc), 502)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Regression: gh-22. insert + conditional update + commit is one unit
     # of work -- stays in one run_db() closure per the house rule (see
@@ -2263,7 +2289,9 @@ async def node_lxd_join(node_id: int) -> Any:
 
     log.info(
         "Node %s joined LXD cluster %s as member %s",
-        node_id, cluster_id_raw, member_name,
+        node_id,
+        cluster_id_raw,
+        member_name,
     )
     return envelope_success(
         {

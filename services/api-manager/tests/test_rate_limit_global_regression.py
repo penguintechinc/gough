@@ -96,15 +96,13 @@ class TestGlobalRateLimitFloor:
         client = app.test_client()
 
         statuses = [
-            (await client.post("/api/v1/auth/login", json={})).status_code
-            for _ in range(3)
+            (await client.post("/api/v1/auth/login", json={})).status_code for _ in range(3)
         ]
         assert statuses == [200, 200, 429]
 
         # Same tight strict budget applies independently to agent enrollment.
         enroll_statuses = [
-            (await client.post("/api/v1/agents/enroll", json={})).status_code
-            for _ in range(3)
+            (await client.post("/api/v1/agents/enroll", json={})).status_code for _ in range(3)
         ]
         assert enroll_statuses == [200, 200, 429]
 

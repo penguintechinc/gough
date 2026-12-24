@@ -18,15 +18,11 @@ Covers:
 from __future__ import annotations
 
 import json
-import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 import pytest
-from quart import Quart
-
 from app.audit import (
     AuditEvent,
     AuditEventType,
@@ -36,7 +32,7 @@ from app.audit import (
     get_audit_logger,
     init_audit_logger,
 )
-
+from quart import Quart
 
 # =============================================================================
 # Enum tests
@@ -146,7 +142,7 @@ class TestAuditEvent:
         assert isinstance(event.timestamp, datetime)
 
     def test_audit_event_creation_full(self) -> None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         event = AuditEvent(
             event_type=AuditEventType.USER_CREATE,
             severity=AuditSeverity.INFO,
@@ -172,7 +168,7 @@ class TestAuditEvent:
         assert event.timestamp == now
 
     def test_audit_event_to_dict(self) -> None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         event = AuditEvent(
             event_type=AuditEventType.USER_DELETE,
             severity=AuditSeverity.WARNING,
@@ -267,6 +263,7 @@ class TestGetRequestContext:
         @app.before_request
         async def set_user():
             from quart import g
+
             g.current_user = {"id": 42, "email": "test@example.com"}
 
         logger = AuditLogger(app)
@@ -280,6 +277,7 @@ class TestGetRequestContext:
         ):
             # Manually set current_user since before_request won't run in test context
             from quart import g
+
             g.current_user = {"id": 42, "email": "test@example.com"}
 
             context = logger._get_request_context()
@@ -623,7 +621,7 @@ class TestCertificateMethods:
         app.config["AUDIT_RECORDING_ENABLED"] = False
         logger = AuditLogger(app)
 
-        expires = datetime.now(timezone.utc) + timedelta(days=365)
+        expires = datetime.now(UTC) + timedelta(days=365)
         with patch.object(logger, "log") as mock_log:
             logger.log_cert_issued(
                 cert_id="cert-789",
@@ -838,6 +836,7 @@ class TestGetAuditLogger:
 
         # Use async context manager
         import asyncio
+
         async def test():
             async with app.app_context():
                 result = get_audit_logger()
@@ -857,6 +856,7 @@ class TestGetAuditLogger:
         # Don't initialize AuditLogger, so extensions won't have audit
 
         import asyncio
+
         async def test():
             async with app.app_context():
                 result = get_audit_logger()

@@ -9,26 +9,27 @@ This module creates and configures the Quart application with:
 - Rate limiting for API protection
 """
 
-import os
 import json
-import yaml
+import os
 from pathlib import Path
+
+import yaml
+from penguin_aaa.audit.emitter import Emitter
+from penguin_aaa.middleware.asgi import AuditMiddleware, OIDCAuthMiddleware
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from quart import Quart, Response
 from quart_cors import cors
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
-from penguin_aaa.middleware.asgi import AuditMiddleware, OIDCAuthMiddleware
-from penguin_aaa.audit.emitter import Emitter
 
+from .audit import init_audit_logger
+from .catalog import seed_builtin_biomes
 from .config import Config
 from .db.run_db import run_db
-from .models import init_db, get_db
-from .security_datastore import PyDALUserDatastore
-from .audit import init_audit_logger
+from .middleware import CookieAuthShimMiddleware, wire_middleware
+from .models import get_db, init_db
 from .rate_limit import init_rate_limiter, install_global_rate_limiting
+from .security_datastore import PyDALUserDatastore
 from .ssh_ca import SSHCertificateAuthority
 from .websocket import init_websocket
-from .middleware import CookieAuthShimMiddleware, wire_middleware
-from .catalog import seed_builtin_biomes
 
 
 def _resolve_cors_origins(app: Quart) -> list[str]:
@@ -61,9 +62,12 @@ async def create_app(config_class: type = Config) -> Quart:
     config_class.validate_secrets()
 
     # Initialize CORS (fail-closed default; see _resolve_cors_origins).
-    app = cors(app, allow_origin=_resolve_cors_origins(app),
-               allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-               allow_headers=["Content-Type", "Authorization"])
+    app = cors(
+        app,
+        allow_origin=_resolve_cors_origins(app),
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
 
     # Initialize database on startup
     @app.before_serving
@@ -125,20 +129,19 @@ async def create_app(config_class: type = Config) -> Quart:
     async def _init_capacity_predictor():
         """Initialize WaddleAI client and capacity predictor (gracefully degrade if unavailable)."""
         try:
+            import redis.asyncio as redis
+
+            from .clients.prometheus import PrometheusClient
             from .clients.vault import VaultClient
             from .clients.waddleai import WaddleAIClient
-            from .clients.prometheus import PrometheusClient
             from .workers.capacity_predictor import CapacityPredictor
-            import redis.asyncio as redis
 
             vault = VaultClient()
             waddleai_endpoint = app.config.get(
                 "WADDLEAI_ENDPOINT", "https://waddleai.cluster.svc:8443"
             )
             waddleai_cluster_id = app.config.get("CLUSTER_ID", "dal2")
-            prometheus_endpoint = app.config.get(
-                "PROMETHEUS_ENDPOINT", "http://prometheus:9090"
-            )
+            prometheus_endpoint = app.config.get("PROMETHEUS_ENDPOINT", "http://prometheus:9090")
 
             waddleai = WaddleAIClient(
                 endpoint=waddleai_endpoint,
@@ -168,29 +171,29 @@ async def create_app(config_class: type = Config) -> Quart:
             app.logger.warning("Continuing without capacity predictor (degraded mode)")
 
     # Register blueprints
-    from .auth import auth_bp
-    from .users import users_bp
-    from .hello import hello_bp
-    from .api.secrets import secrets_bp
-    from .api.clouds import clouds_bp
-    from .api.teams import teams_bp
-    from .api.ssh_ca import ssh_ca_bp
-    from .api.shell import shell_bp
     from .api.agents import agents_bp
-    from .api.storage import storage_bp
-    from .api.ipxe import ipxe_bp
-    from .api.webhooks import webhooks_bp
-    from .api.biomes import biomes_bp
-    from .api.nodes import nodes_bp
-    from .api.disks import disks_bp
-    from .api.joiner_secrets import joiner_secrets_bp
     from .api.audit import audit_bp
+    from .api.biomes import biomes_bp
     from .api.capacity import capacity_bp
-    from .api.integrations import integrations_bp
-    from .api.migration import migration_bp
+    from .api.clouds import clouds_bp
     from .api.clusters import clusters_bp
+    from .api.disks import disks_bp
+    from .api.integrations import integrations_bp
+    from .api.ipxe import ipxe_bp
+    from .api.joiner_secrets import joiner_secrets_bp
+    from .api.migration import migration_bp
+    from .api.nodes import nodes_bp
     from .api.primary import primary_bp
+    from .api.secrets import secrets_bp
+    from .api.shell import shell_bp
+    from .api.ssh_ca import ssh_ca_bp
+    from .api.storage import storage_bp
+    from .api.teams import teams_bp
     from .api.vault import vault_bp
+    from .api.webhooks import webhooks_bp
+    from .auth import auth_bp
+    from .hello import hello_bp
+    from .users import users_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(users_bp, url_prefix="/api/v1/users")
@@ -222,6 +225,7 @@ async def create_app(config_class: type = Config) -> Quart:
 
     # Register metrics instrumentation middleware
     from .middleware import _record_request_metrics
+
     app.after_request(_record_request_metrics)
 
     # OpenAPI spec endpoint. Requires a valid bearer token (regression: audit
@@ -296,6 +300,7 @@ async def create_app(config_class: type = Config) -> Quart:
         # Check Vault (defensive: may not be initialized in dev).
         try:
             from .clients.vault import VaultClient  # noqa: F401
+
             readiness_state["checks"]["vault"] = "up"
         except Exception as e:
             readiness_state["checks"]["vault"] = f"error: {str(e)[:50]}"
@@ -303,6 +308,7 @@ async def create_app(config_class: type = Config) -> Quart:
         # Check SPIRE
         try:
             from pyspiffe.workload_api import WorkloadAPIClient  # noqa: F401
+
             readiness_state["checks"]["spire"] = "unchecked"
         except Exception as e:
             readiness_state["checks"]["spire"] = f"error: {str(e)[:50]}"
@@ -310,6 +316,7 @@ async def create_app(config_class: type = Config) -> Quart:
         # Check NATS
         try:
             from nats.aio.client import Client  # noqa: F401
+
             readiness_state["checks"]["nats"] = "unchecked"
         except Exception as e:
             readiness_state["checks"]["nats"] = f"error: {str(e)[:50]}"
@@ -384,6 +391,7 @@ async def create_app(config_class: type = Config) -> Quart:
         # Check Vault (defensive: may not be initialized in dev).
         try:
             from .clients.vault import VaultClient  # noqa: F401
+
             readiness_state["checks"]["vault"] = "up"
         except Exception as e:
             readiness_state["checks"]["vault"] = f"error: {str(e)[:50]}"
@@ -391,6 +399,7 @@ async def create_app(config_class: type = Config) -> Quart:
         # Check SPIRE
         try:
             from pyspiffe.workload_api import WorkloadAPIClient  # noqa: F401
+
             readiness_state["checks"]["spire"] = "unchecked"
         except Exception as e:
             readiness_state["checks"]["spire"] = f"error: {str(e)[:50]}"
@@ -398,6 +407,7 @@ async def create_app(config_class: type = Config) -> Quart:
         # Check NATS
         try:
             from nats.aio.client import Client  # noqa: F401
+
             readiness_state["checks"]["nats"] = "unchecked"
         except Exception as e:
             readiness_state["checks"]["nats"] = f"error: {str(e)[:50]}"
@@ -511,8 +521,8 @@ async def create_app(config_class: type = Config) -> Quart:
     # it is the outermost layer and records the OIDC gate's 401s too.
     if app.config.get("AUDIT_ENABLED", True):
         from penguin_aaa.audit.sinks import StdoutSink
+
         emitter = Emitter(StdoutSink())
         app.asgi_app = AuditMiddleware(app.asgi_app, emitter)
 
     return app
-

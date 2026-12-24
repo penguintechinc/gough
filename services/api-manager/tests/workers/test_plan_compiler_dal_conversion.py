@@ -31,12 +31,11 @@ matching ``tests/test_rls_isolation.py`` and ``tests/test_grpc_server.py``'s
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import Mock
 
 from app.db.rls import install_rls_events, set_current_tenant
-
 from app.workers.plan_compiler import (
     DiskPlanInput,
     EggAssignmentRef,
@@ -60,7 +59,7 @@ def _seed_node(dal_db: Any, **overrides: Any) -> int:
     ``default=`` only) -- supplied explicitly, matching every other
     direct-insert seed helper in this test suite (see
     ``tests/test_grpc_server.py``)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         name=f"node-{uuid.uuid4().hex[:8]}",
         state="ready",
@@ -99,8 +98,8 @@ def _seed_joiner_secret(dal_db: Any, *, emitter_biome_id: int, **overrides: Any)
         dek_wrapped=b"vault:v1:DEK",
         vault_kek_name="gough-joiner-dek-wrap",
         ttl_seconds=3600,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=12),
-        created_at=datetime.now(timezone.utc),
+        expires_at=datetime.now(UTC) + timedelta(hours=12),
+        created_at=datetime.now(UTC),
     )
     base.update(overrides)
     base["id"] = str(base["id"])
@@ -220,7 +219,7 @@ class TestResolveJoinerSecretsAmbientTenantScoping:
 
         install_rls_events(pg_db_scoped.engine)
         set_current_tenant(TENANT_A)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         try:
             egg_node = _EggNode(
                 egg_id=1,
@@ -234,9 +233,7 @@ class TestResolveJoinerSecretsAmbientTenantScoping:
                     }
                 ],
             )
-            own_refs, own_errors = _resolve_joiner_secrets(
-                pg_db_scoped, egg_node, cluster_a, now
-            )
+            own_refs, own_errors = _resolve_joiner_secrets(pg_db_scoped, egg_node, cluster_a, now)
             cross_tenant_refs, cross_tenant_errors = _resolve_joiner_secrets(
                 pg_db_scoped, egg_node, cluster_b, now
             )

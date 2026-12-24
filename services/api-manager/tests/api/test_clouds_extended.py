@@ -9,12 +9,12 @@ Targets uncovered branches in:
 """
 
 import importlib
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
 import pytest
 from quart import Quart, g
-from types import SimpleNamespace
-from unittest.mock import MagicMock, AsyncMock, patch, PropertyMock
-from datetime import datetime, timezone
-import json
 
 
 def _passthrough(*dargs, **dkwargs):
@@ -85,6 +85,7 @@ def dal_with_clouds(dal):
 def clouds_client(dal_with_clouds, monkeypatch):
     """Create a test client with clouds blueprint registered."""
     import app.models as models_mod
+
     monkeypatch.setattr(models_mod, "get_db", lambda: dal_with_clouds)
 
     import app.middleware as mw_mod
@@ -96,6 +97,7 @@ def clouds_client(dal_with_clouds, monkeypatch):
     monkeypatch.setattr(mw_mod, "roles_accepted", _passthrough)
 
     import app.api.clouds as clouds_mod
+
     clouds_mod = importlib.reload(clouds_mod)
     monkeypatch.setattr(clouds_mod, "get_db", lambda: dal_with_clouds)
 
@@ -156,7 +158,7 @@ async def test_list_providers_empty(clouds_client):
 @pytest.mark.xfail(reason="DAL query syntax error in app/api/clouds.py:46", strict=False)
 async def test_list_providers_with_data(clouds_client, dal_with_clouds):
     """Test GET / with existing providers."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     dal_with_clouds.cloud_providers.insert(
         name="AWS",
         provider_type="aws",
@@ -191,7 +193,7 @@ async def test_list_providers_with_data(clouds_client, dal_with_clouds):
 @pytest.mark.xfail(reason="DAL query syntax error in app/api/clouds.py:46", strict=False)
 async def test_list_providers_config_redacted(clouds_client, dal_with_clouds):
     """Test GET / redacts config from all providers."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -291,7 +293,7 @@ async def test_add_provider_auth_error(clouds_client):
 @pytest.mark.asyncio
 async def test_add_provider_duplicate_name(clouds_client, dal_with_clouds):
     """Test POST / with duplicate provider name (409)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     dal_with_clouds.cloud_providers.insert(
         name="AWS",
         provider_type="aws",
@@ -376,7 +378,7 @@ async def test_get_provider_not_found(clouds_client):
 @pytest.mark.asyncio
 async def test_get_provider_found(clouds_client, dal_with_clouds):
     """Test GET /<id> returns provider."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -414,7 +416,7 @@ async def test_update_provider_not_found(clouds_client):
 @pytest.mark.asyncio
 async def test_update_provider_name(clouds_client, dal_with_clouds):
     """Test PUT /<id> updates provider name."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Old Name",
         provider_type="aws",
@@ -438,7 +440,7 @@ async def test_update_provider_name(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_update_provider_enabled(clouds_client, dal_with_clouds):
     """Test PUT /<id> updates enabled flag."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -462,7 +464,7 @@ async def test_update_provider_config_auth_error(clouds_client, dal_with_clouds)
     """Test PUT /<id> rejects config that fails auth."""
     from app.clouds import CloudError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -501,7 +503,7 @@ async def test_delete_provider_not_found(clouds_client):
 @pytest.mark.asyncio
 async def test_delete_provider_with_machines(clouds_client, dal_with_clouds):
     """Test DELETE /<id> fails if provider has machines (409)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -530,7 +532,7 @@ async def test_delete_provider_with_machines(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_delete_provider_success(clouds_client, dal_with_clouds):
     """Test DELETE /<id> successfully deletes provider."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -563,7 +565,7 @@ async def test_test_provider_not_found(clouds_client):
 @pytest.mark.asyncio
 async def test_test_provider_success(clouds_client, dal_with_clouds):
     """Test POST /<id>/test with successful connection."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -587,7 +589,7 @@ async def test_test_provider_auth_error(clouds_client, dal_with_clouds):
     """Test POST /<id>/test with auth error (401)."""
     from app.clouds import CloudAuthError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -615,7 +617,7 @@ async def test_test_provider_cloud_error(clouds_client, dal_with_clouds):
     """Test POST /<id>/test with cloud error (500)."""
     from app.clouds import CloudError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -651,10 +653,12 @@ async def test_list_machines_provider_not_found(clouds_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="DAL query syntax error in app/api/clouds.py or list endpoint", strict=False)
+@pytest.mark.xfail(
+    reason="DAL query syntax error in app/api/clouds.py or list endpoint", strict=False
+)
 async def test_list_machines_from_database(clouds_client, dal_with_clouds):
     """Test GET /<id>/machines returns machines from database."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -685,9 +689,8 @@ async def test_list_machines_from_database(clouds_client, dal_with_clouds):
 @pytest.mark.xfail(reason="await request.args bug in app/api/clouds.py line 335", strict=False)
 async def test_list_machines_refresh_from_api(clouds_client, dal_with_clouds):
     """Test GET /<id>/machines?refresh=true fetches from cloud API."""
-    from app.clouds import MachineSpec
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -709,9 +712,7 @@ async def test_list_machines_refresh_from_api(clouds_client, dal_with_clouds):
         mock_provider.list_machines.return_value = [mock_machine]
         mock_get.return_value = mock_provider
 
-        response = await clouds_client.get(
-            f"/api/v1/clouds/{provider_id}/machines?refresh=true"
-        )
+        response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/machines?refresh=true")
         assert response.status_code == 200
         data = await response.get_json()
         assert data["source"] == "cloud_api"
@@ -723,7 +724,7 @@ async def test_list_machines_refresh_api_error(clouds_client, dal_with_clouds):
     """Test GET /<id>/machines?refresh=true handles API error (500)."""
     from app.clouds import CloudError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -740,9 +741,7 @@ async def test_list_machines_refresh_api_error(clouds_client, dal_with_clouds):
         mock_provider.list_machines.side_effect = CloudError("API error")
         mock_get.return_value = mock_provider
 
-        response = await clouds_client.get(
-            f"/api/v1/clouds/{provider_id}/machines?refresh=true"
-        )
+        response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/machines?refresh=true")
         assert response.status_code == 500
 
 
@@ -764,7 +763,7 @@ async def test_create_machine_provider_not_found(clouds_client):
 @pytest.mark.asyncio
 async def test_create_machine_provider_disabled(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines when provider is disabled."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -788,7 +787,7 @@ async def test_create_machine_provider_disabled(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_create_machine_missing_body(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines with missing body."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -807,7 +806,7 @@ async def test_create_machine_missing_body(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_create_machine_missing_name(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines without machine name."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -831,7 +830,7 @@ async def test_create_machine_missing_name(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_create_machine_missing_image(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines without image."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -855,7 +854,7 @@ async def test_create_machine_missing_image(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_create_machine_missing_size(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines without size."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -881,7 +880,7 @@ async def test_create_machine_quota_error(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines with quota exceeded (429)."""
     from app.clouds import CloudQuotaError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -908,7 +907,7 @@ async def test_create_machine_quota_error(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_create_machine_success(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines successfully creates machine."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -967,7 +966,7 @@ async def test_get_machine_not_found(clouds_client, dal_with_clouds):
     """Test GET /<id>/machines/<mid> when machine not found (404)."""
     from app.clouds import CloudNotFoundError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -984,16 +983,14 @@ async def test_get_machine_not_found(clouds_client, dal_with_clouds):
         mock_provider.get_machine.side_effect = CloudNotFoundError("Not found")
         mock_get.return_value = mock_provider
 
-        response = await clouds_client.get(
-            f"/api/v1/clouds/{provider_id}/machines/i-notfound"
-        )
+        response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/machines/i-notfound")
         assert response.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_get_machine_success(clouds_client, dal_with_clouds):
     """Test GET /<id>/machines/<mid> successfully retrieves machine."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1017,9 +1014,7 @@ async def test_get_machine_success(clouds_client, dal_with_clouds):
         mock_provider.get_machine.return_value = mock_machine
         mock_get.return_value = mock_provider
 
-        response = await clouds_client.get(
-            f"/api/v1/clouds/{provider_id}/machines/i-12345"
-        )
+        response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/machines/i-12345")
         assert response.status_code == 200
         data = await response.get_json()
         assert data["name"] == "machine-1"
@@ -1042,7 +1037,7 @@ async def test_destroy_machine_not_found(clouds_client, dal_with_clouds):
     """Test DELETE /<id>/machines/<mid> when machine not found (404)."""
     from app.clouds import CloudNotFoundError
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1059,16 +1054,14 @@ async def test_destroy_machine_not_found(clouds_client, dal_with_clouds):
         mock_provider.destroy_machine.side_effect = CloudNotFoundError("Not found")
         mock_get.return_value = mock_provider
 
-        response = await clouds_client.delete(
-            f"/api/v1/clouds/{provider_id}/machines/i-notfound"
-        )
+        response = await clouds_client.delete(f"/api/v1/clouds/{provider_id}/machines/i-notfound")
         assert response.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_destroy_machine_success(clouds_client, dal_with_clouds):
     """Test DELETE /<id>/machines/<mid> successfully destroys machine."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1089,9 +1082,7 @@ async def test_destroy_machine_success(clouds_client, dal_with_clouds):
     dal_with_clouds.commit()
 
     with patch("app.api.clouds.get_cloud_provider"):
-        response = await clouds_client.delete(
-            f"/api/v1/clouds/{provider_id}/machines/i-12345"
-        )
+        response = await clouds_client.delete(f"/api/v1/clouds/{provider_id}/machines/i-12345")
         assert response.status_code == 200
         data = await response.get_json()
         assert "destroyed" in data["message"].lower()
@@ -1100,7 +1091,7 @@ async def test_destroy_machine_success(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_start_machine_success(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines/<mid>/start."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1121,16 +1112,14 @@ async def test_start_machine_success(clouds_client, dal_with_clouds):
     dal_with_clouds.commit()
 
     with patch("app.api.clouds.get_cloud_provider"):
-        response = await clouds_client.post(
-            f"/api/v1/clouds/{provider_id}/machines/i-12345/start"
-        )
+        response = await clouds_client.post(f"/api/v1/clouds/{provider_id}/machines/i-12345/start")
         assert response.status_code == 200
 
 
 @pytest.mark.asyncio
 async def test_stop_machine_success(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines/<mid>/stop."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1151,16 +1140,14 @@ async def test_stop_machine_success(clouds_client, dal_with_clouds):
     dal_with_clouds.commit()
 
     with patch("app.api.clouds.get_cloud_provider"):
-        response = await clouds_client.post(
-            f"/api/v1/clouds/{provider_id}/machines/i-12345/stop"
-        )
+        response = await clouds_client.post(f"/api/v1/clouds/{provider_id}/machines/i-12345/stop")
         assert response.status_code == 200
 
 
 @pytest.mark.asyncio
 async def test_reboot_machine_success(clouds_client, dal_with_clouds):
     """Test POST /<id>/machines/<mid>/reboot."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1173,9 +1160,7 @@ async def test_reboot_machine_success(clouds_client, dal_with_clouds):
     dal_with_clouds.commit()
 
     with patch("app.api.clouds.get_cloud_provider"):
-        response = await clouds_client.post(
-            f"/api/v1/clouds/{provider_id}/machines/i-12345/reboot"
-        )
+        response = await clouds_client.post(f"/api/v1/clouds/{provider_id}/machines/i-12345/reboot")
         assert response.status_code == 200
 
 
@@ -1194,7 +1179,7 @@ async def test_list_images_provider_not_found(clouds_client):
 @pytest.mark.asyncio
 async def test_list_images_success(clouds_client, dal_with_clouds):
     """Test GET /<id>/images returns images."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1208,9 +1193,7 @@ async def test_list_images_success(clouds_client, dal_with_clouds):
 
     with patch("app.api.clouds.get_cloud_provider") as mock_get:
         mock_provider = MagicMock()
-        mock_provider.list_images.return_value = [
-            {"id": "ami-123", "name": "Ubuntu 20.04"}
-        ]
+        mock_provider.list_images.return_value = [{"id": "ami-123", "name": "Ubuntu 20.04"}]
         mock_get.return_value = mock_provider
 
         response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/images")
@@ -1222,7 +1205,7 @@ async def test_list_images_success(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_list_sizes_success(clouds_client, dal_with_clouds):
     """Test GET /<id>/sizes returns sizes."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1236,9 +1219,7 @@ async def test_list_sizes_success(clouds_client, dal_with_clouds):
 
     with patch("app.api.clouds.get_cloud_provider") as mock_get:
         mock_provider = MagicMock()
-        mock_provider.list_sizes.return_value = [
-            {"id": "t2.micro", "name": "Micro"}
-        ]
+        mock_provider.list_sizes.return_value = [{"id": "t2.micro", "name": "Micro"}]
         mock_get.return_value = mock_provider
 
         response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/sizes")
@@ -1250,7 +1231,7 @@ async def test_list_sizes_success(clouds_client, dal_with_clouds):
 @pytest.mark.asyncio
 async def test_list_regions_success(clouds_client, dal_with_clouds):
     """Test GET /<id>/regions returns regions."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     provider_id = dal_with_clouds.cloud_providers.insert(
         name="Test",
         provider_type="aws",
@@ -1264,9 +1245,7 @@ async def test_list_regions_success(clouds_client, dal_with_clouds):
 
     with patch("app.api.clouds.get_cloud_provider") as mock_get:
         mock_provider = MagicMock()
-        mock_provider.list_regions.return_value = [
-            {"id": "us-east-1", "name": "US East"}
-        ]
+        mock_provider.list_regions.return_value = [{"id": "us-east-1", "name": "US East"}]
         mock_get.return_value = mock_provider
 
         response = await clouds_client.get(f"/api/v1/clouds/{provider_id}/regions")
@@ -1313,10 +1292,15 @@ class TestSyncMachinesToDbBatching:
     def test_inserts_new_machines_via_bulk_insert(self, dal_with_clouds) -> None:
         import app.api.clouds as clouds_mod
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         provider_id = dal_with_clouds.cloud_providers.insert(
-            name="Test", provider_type="aws", config_data={}, status="connected",
-            is_active=True, created_at=now, updated_at=now,
+            name="Test",
+            provider_type="aws",
+            config_data={},
+            status="connected",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.commit()
 
@@ -1326,22 +1310,29 @@ class TestSyncMachinesToDbBatching:
         ]
         clouds_mod._sync_machines_to_db(dal_with_clouds, provider_id, machines)
 
-        rows = dal_with_clouds(
-            dal_with_clouds.cloud_machines.provider_id == provider_id
-        ).select()
+        rows = dal_with_clouds(dal_with_clouds.cloud_machines.provider_id == provider_id).select()
         assert {r.external_id for r in rows} == {"i-1", "i-2"}
 
     def test_updates_existing_machine_in_place(self, dal_with_clouds) -> None:
         import app.api.clouds as clouds_mod
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         provider_id = dal_with_clouds.cloud_providers.insert(
-            name="Test", provider_type="aws", config_data={}, status="connected",
-            is_active=True, created_at=now, updated_at=now,
+            name="Test",
+            provider_type="aws",
+            config_data={},
+            status="connected",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.cloud_machines.insert(
-            provider_id=provider_id, external_id="i-1", hostname="old-name",
-            status="stopped", created_at=now, updated_at=now,
+            provider_id=provider_id,
+            external_id="i-1",
+            hostname="old-name",
+            status="stopped",
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.commit()
 
@@ -1349,9 +1340,7 @@ class TestSyncMachinesToDbBatching:
             dal_with_clouds, provider_id, [_make_machine(machine_id="i-1", name="new-name")]
         )
 
-        rows = dal_with_clouds(
-            dal_with_clouds.cloud_machines.provider_id == provider_id
-        ).select()
+        rows = dal_with_clouds(dal_with_clouds.cloud_machines.provider_id == provider_id).select()
         assert len(rows) == 1  # updated in place, not duplicated
         assert rows[0].hostname == "new-name"
         assert rows[0].status == "running"
@@ -1359,22 +1348,36 @@ class TestSyncMachinesToDbBatching:
     def test_deletes_stale_machines_via_batched_delete(self, dal_with_clouds) -> None:
         import app.api.clouds as clouds_mod
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         provider_id = dal_with_clouds.cloud_providers.insert(
-            name="Test", provider_type="aws", config_data={}, status="connected",
-            is_active=True, created_at=now, updated_at=now,
+            name="Test",
+            provider_type="aws",
+            config_data={},
+            status="connected",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.cloud_machines.insert(
-            provider_id=provider_id, external_id="i-gone-1", hostname="gone-1",
-            created_at=now, updated_at=now,
+            provider_id=provider_id,
+            external_id="i-gone-1",
+            hostname="gone-1",
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.cloud_machines.insert(
-            provider_id=provider_id, external_id="i-gone-2", hostname="gone-2",
-            created_at=now, updated_at=now,
+            provider_id=provider_id,
+            external_id="i-gone-2",
+            hostname="gone-2",
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.cloud_machines.insert(
-            provider_id=provider_id, external_id="i-stays", hostname="stays",
-            created_at=now, updated_at=now,
+            provider_id=provider_id,
+            external_id="i-stays",
+            hostname="stays",
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.commit()
 
@@ -1383,28 +1386,32 @@ class TestSyncMachinesToDbBatching:
             dal_with_clouds, provider_id, [_make_machine(machine_id="i-stays", name="stays")]
         )
 
-        rows = dal_with_clouds(
-            dal_with_clouds.cloud_machines.provider_id == provider_id
-        ).select()
+        rows = dal_with_clouds(dal_with_clouds.cloud_machines.provider_id == provider_id).select()
         assert {r.external_id for r in rows} == {"i-stays"}
 
     def test_empty_machine_list_deletes_all_existing(self, dal_with_clouds) -> None:
         import app.api.clouds as clouds_mod
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         provider_id = dal_with_clouds.cloud_providers.insert(
-            name="Test", provider_type="aws", config_data={}, status="connected",
-            is_active=True, created_at=now, updated_at=now,
+            name="Test",
+            provider_type="aws",
+            config_data={},
+            status="connected",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.cloud_machines.insert(
-            provider_id=provider_id, external_id="i-1", hostname="host-1",
-            created_at=now, updated_at=now,
+            provider_id=provider_id,
+            external_id="i-1",
+            hostname="host-1",
+            created_at=now,
+            updated_at=now,
         )
         dal_with_clouds.commit()
 
         clouds_mod._sync_machines_to_db(dal_with_clouds, provider_id, [])
 
-        rows = dal_with_clouds(
-            dal_with_clouds.cloud_machines.provider_id == provider_id
-        ).select()
+        rows = dal_with_clouds(dal_with_clouds.cloud_machines.provider_id == provider_id).select()
         assert len(rows) == 0

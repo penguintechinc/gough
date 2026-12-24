@@ -29,13 +29,12 @@ working without rewrites.
 """
 
 import hmac
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from functools import wraps
 from http.cookies import CookieError, SimpleCookie
-from typing import Any, Callable, Optional, cast
+from typing import Any, cast
 
 from quart import g, jsonify, request
-
 
 # ==============================================================================
 # Browser cookie auth (regression: security audit 2026-09-22 -- HIGH)
@@ -64,10 +63,12 @@ CSRF_HEADER_NAME = "X-CSRF-Token"
 _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 # Routes a must-change-password user may still call (exact method + path).
-PASSWORD_CHANGE_EXEMPT_ROUTES = frozenset({
-    ("POST", "/api/v1/auth/change-password"),
-    ("POST", "/api/v1/auth/logout"),
-})
+PASSWORD_CHANGE_EXEMPT_ROUTES = frozenset(
+    {
+        ("POST", "/api/v1/auth/change-password"),
+        ("POST", "/api/v1/auth/logout"),
+    }
+)
 PASSWORD_CHANGE_REQUIRED_CODE = "password_change_required"
 
 ASGIApp = Callable[..., Awaitable[None]]
@@ -134,9 +135,7 @@ class CookieAuthShimMiddleware:
         headers = scope.get("headers") or []
         has_auth_header = any(k.lower() == b"authorization" for k, _v in headers)
         if not has_auth_header:
-            cookie_header = next(
-                (v for k, v in headers if k.lower() == b"cookie"), b""
-            )
+            cookie_header = next((v for k, v in headers if k.lower() == b"cookie"), b"")
             access_token = _extract_cookie(cookie_header, COOKIE_ACCESS_NAME)
             if access_token:
                 scope["headers"] = [
@@ -165,7 +164,7 @@ _ROLE_TO_SCOPE_BUNDLE: dict[str, frozenset[str]] = {
 }
 
 
-def get_token_from_header() -> Optional[str]:
+def get_token_from_header() -> str | None:
     """Extract JWT token from Authorization header."""
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
@@ -173,7 +172,7 @@ def get_token_from_header() -> Optional[str]:
     return None
 
 
-def get_current_user() -> Optional[dict]:
+def get_current_user() -> dict | None:
     """Get current authenticated user from request context."""
     return getattr(g, "current_user", None)
 
@@ -204,13 +203,14 @@ def auth_required(f: Callable) -> Callable:
     asserts a principal is present; a request that reached a protected handler
     without one is rejected 401.
     """
+
     @wraps(f)
     async def decorated(*args, **kwargs):
         if get_current_user() is None:
             return jsonify({"error": "Authentication required"}), 401
 
         result = f(*args, **kwargs)
-        if hasattr(result, '__await__'):
+        if hasattr(result, "__await__"):
             return await result
         return result
 
@@ -235,9 +235,9 @@ def role_required(*allowed_roles: str) -> Callable:
     """
     # Lazy import to avoid a circular import with security/scope_enforcement.
     from .security.scope_enforcement import (
+        InsufficientScopeError,
         check_scopes,
         extract_scopes_from_jwt,
-        InsufficientScopeError,
     )
 
     allowed = tuple(allowed_roles)
@@ -358,7 +358,7 @@ async def install_security_middleware(app) -> None:
     from .db.run_db import run_db
     from .models import get_user_by_id
 
-    def _claims() -> Optional[dict]:
+    def _claims() -> dict | None:
         """Return the ASGI-validated claims dict for this request, if any."""
         # request.scope is an ASGI-scope TypedDict; "state" is populated at
         # runtime by OIDCAuthMiddleware, so read it via a plain-dict view.
@@ -383,11 +383,7 @@ async def install_security_middleware(app) -> None:
 
         csrf_cookie = request.cookies.get(COOKIE_CSRF_NAME)
         csrf_header = request.headers.get(CSRF_HEADER_NAME)
-        if (
-            not csrf_cookie
-            or not csrf_header
-            or not hmac.compare_digest(csrf_cookie, csrf_header)
-        ):
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
             return jsonify({"error": "csrf_failed"}), 403
         return None
 
@@ -413,9 +409,7 @@ async def install_security_middleware(app) -> None:
         # generic RLS policy matches every row; everyone else scopes to their own
         # tenant. See app.db.rls for the full mechanism.
         guc_tenant = (
-            CROSS_TENANT_SENTINEL
-            if tenant_context.cross_tenant
-            else tenant_context.tenant_id
+            CROSS_TENANT_SENTINEL if tenant_context.cross_tenant else tenant_context.tenant_id
         )
         set_current_tenant(guc_tenant)
         return None
@@ -462,12 +456,14 @@ async def install_security_middleware(app) -> None:
             user["must_change_password"]
             and (request.method, request.path) not in PASSWORD_CHANGE_EXEMPT_ROUTES
         ):
-            return jsonify({
-                "error": "Password change required: call POST "
-                         "/api/v1/auth/change-password first",
-                "code": PASSWORD_CHANGE_REQUIRED_CODE,
-                "status": PASSWORD_CHANGE_REQUIRED_CODE,
-            }), 403
+            return jsonify(
+                {
+                    "error": "Password change required: call POST "
+                    "/api/v1/auth/change-password first",
+                    "code": PASSWORD_CHANGE_REQUIRED_CODE,
+                    "status": PASSWORD_CHANGE_REQUIRED_CODE,
+                }
+            ), 403
 
         roles = list(claims.get("roles") or [])
         g.current_user = {
@@ -503,17 +499,22 @@ wire_middleware = install_security_middleware
 
 async def _record_request_metrics(response):
     """Record per-request latency and error metrics."""
-    from .metrics import api_request_latency_seconds, api_error_total
     from quart import request
+
+    from .metrics import api_error_total, api_request_latency_seconds
+
     try:
         method = request.method
         # Normalize path: replace numeric segments with {id}
         import re
+
         endpoint = re.sub(r"/\d+", "/{id}", request.path)
         status = str(response.status_code)
         # latency — use X-Request-Start header if set by load balancer, else 0
         elapsed = float(response.headers.get("X-Response-Time-Seconds", 0))
-        api_request_latency_seconds.labels(method=method, endpoint=endpoint, status_code=status).observe(elapsed)
+        api_request_latency_seconds.labels(
+            method=method, endpoint=endpoint, status_code=status
+        ).observe(elapsed)
         if response.status_code >= 400:
             api_error_total.labels(method=method, endpoint=endpoint, status_code=status).inc()
     except Exception:

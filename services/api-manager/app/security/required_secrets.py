@@ -88,9 +88,7 @@ def _check_redis(name: str, url: object) -> str | None:
 def collect_problems(config: type) -> list[str]:
     """Return every value-free problem with the required secrets on ``config``."""
     problems: list[str | None] = [
-        _check_value(
-            "SECRET_KEY", getattr(config, "SECRET_KEY", None), _MIN_KEY_LENGTH
-        ),
+        _check_value("SECRET_KEY", getattr(config, "SECRET_KEY", None), _MIN_KEY_LENGTH),
         _check_value(
             "SECURITY_PASSWORD_SALT",
             getattr(config, "SECURITY_PASSWORD_SALT", None),
@@ -107,9 +105,7 @@ def collect_problems(config: type) -> list[str]:
 
     problems.append(_check_redis("REDIS_URL", getattr(config, "REDIS_URL", None)))
     problems.append(
-        _check_redis(
-            "RATE_LIMIT_REDIS_URL", getattr(config, "RATE_LIMIT_REDIS_URL", None)
-        )
+        _check_redis("RATE_LIMIT_REDIS_URL", getattr(config, "RATE_LIMIT_REDIS_URL", None))
     )
     return [p for p in problems if p]
 

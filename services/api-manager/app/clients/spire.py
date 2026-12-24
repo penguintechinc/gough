@@ -5,9 +5,8 @@ import logging
 import os
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from time import sleep
-from typing import Any
 
 try:
     from pyspiffe.workloadapi.default_workload_api_client import DefaultWorkloadApiClient
@@ -86,13 +85,10 @@ class SpireClient:
         Raises:
             ValueError: If socket or server address invalid.
         """
-        self.workload_api_socket = (
-            workload_api_socket
-            or os.getenv("SPIRE_AGENT_SOCKET", "unix:///tmp/spire-agent/public/api.sock")
+        self.workload_api_socket = workload_api_socket or os.getenv(
+            "SPIRE_AGENT_SOCKET", "unix:///tmp/spire-agent/public/api.sock"
         )
-        self.server_address = (
-            server_address or os.getenv("SPIRE_SERVER_ADDRESS", "localhost:8081")
-        )
+        self.server_address = server_address or os.getenv("SPIRE_SERVER_ADDRESS", "localhost:8081")
 
         if not self.workload_api_socket.startswith("unix://"):
             raise ValueError(
@@ -145,7 +141,7 @@ class SpireClient:
             spiffe_id=str(svid.spiffe_id),
             cert_pem=svid.cert.public_bytes_pem(),
             key_pem=svid.private_key.private_bytes_pem(),
-            expires_at=svid.cert.expires_at.replace(tzinfo=timezone.utc),
+            expires_at=svid.cert.expires_at.replace(tzinfo=UTC),
         )
 
     def fetch_jwt_svid(self, audience: list[str]) -> str:
@@ -206,18 +202,14 @@ class SpireClient:
             cmd.extend(["-selector", f"{sel_type}:{sel_val}"])
 
         try:
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=30, check=False
-            )
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
         except subprocess.TimeoutExpired as e:
             logger.error(f"spire-server timeout: {e}")
             raise SpireRegistrationFailed(f"Registration timeout: {e}") from e
 
         if result.returncode != 0:
             logger.error(f"spire-server stderr: {result.stderr}")
-            raise SpireRegistrationFailed(
-                f"spire-server entry create failed: {result.stderr}"
-            )
+            raise SpireRegistrationFailed(f"spire-server entry create failed: {result.stderr}")
 
         match = re.search(r"Entry ID\s*:\s*([a-f0-9\-]+)", result.stdout)
         if not match:
@@ -266,25 +258,19 @@ class SpireClient:
         ]
 
         try:
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=30, check=False
-            )
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
         except subprocess.TimeoutExpired as e:
             logger.error(f"spire-server timeout: {e}")
             raise SpireJoinTokenFailed(f"Join token generation timeout: {e}") from e
 
         if result.returncode != 0:
             logger.error(f"spire-server stderr: {result.stderr}")
-            raise SpireJoinTokenFailed(
-                f"spire-server token generate failed: {result.stderr}"
-            )
+            raise SpireJoinTokenFailed(f"spire-server token generate failed: {result.stderr}")
 
         match = re.search(r"Token\s*:\s*(\S+)", result.stdout)
         if not match:
             logger.error(f"spire-server stdout: {result.stdout}")
-            raise SpireJoinTokenFailed(
-                "Could not parse join token from spire-server output"
-            )
+            raise SpireJoinTokenFailed("Could not parse join token from spire-server output")
 
         token = match.group(1)
         logger.info(f"Generated SPIRE join token for spiffeID: {spiffe_id}")
@@ -317,9 +303,7 @@ class SpireClient:
             cmd.extend(["-parentID", parent_id])
 
         try:
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=30, check=False
-            )
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
         except subprocess.TimeoutExpired as e:
             logger.error(f"spire-server timeout: {e}")
             raise SpireError(f"List registrations timeout: {e}") from e
@@ -339,10 +323,7 @@ class SpireClient:
             entry = SpireRegistrationEntry(
                 spiffe_id=entry_data.get("spiffeID", ""),
                 parent_id=entry_data.get("parentID", ""),
-                selectors={
-                    sel["type"]: sel["value"]
-                    for sel in entry_data.get("selectors", [])
-                },
+                selectors={sel["type"]: sel["value"] for sel in entry_data.get("selectors", [])},
                 ttl_seconds=entry_data.get("ttl", 3600),
             )
             entries.append(entry)
@@ -369,6 +350,4 @@ class SpireClient:
                 elapsed += 1
                 sleep(1)
 
-        raise SpireWorkloadApiUnavailable(
-            f"Workload API not ready after {timeout}s"
-        )
+        raise SpireWorkloadApiUnavailable(f"Workload API not ready after {timeout}s")

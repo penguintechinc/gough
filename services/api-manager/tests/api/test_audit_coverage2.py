@@ -7,11 +7,9 @@ from __future__ import annotations
 
 import base64
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Optional
 from dataclasses import dataclass, field
-
-import pytest
+from datetime import UTC, datetime
+from typing import Any
 
 from app.api.audit import _serialize_audit_event
 
@@ -21,26 +19,26 @@ class FakeAuditRow:
     id: uuid.UUID
     ts: datetime
     cluster_id: str
-    tenant_id: Optional[str]
+    tenant_id: str | None
     actor_sub: str
     actor_scope: list[str]
     action: str
     resource_kind: str
-    resource_id: Optional[str] = None
-    before_json: Optional[dict] = None
-    after_json: Optional[dict] = None
-    request_id: Optional[str] = None
-    source_ip: Optional[str] = None
-    user_agent: Optional[str] = None
+    resource_id: str | None = None
+    before_json: dict | None = None
+    after_json: dict | None = None
+    request_id: str | None = None
+    source_ip: str | None = None
+    user_agent: str | None = None
     prev_hash: bytes = field(default=b"\x00" * 32)
     hash: bytes = field(default=b"\x11" * 32)
-    signature: Optional[bytes] = None
+    signature: bytes | None = None
 
 
 def _make_row(**overrides: Any) -> FakeAuditRow:
     base = dict(
         id=uuid.uuid4(),
-        ts=datetime.now(timezone.utc),
+        ts=datetime.now(UTC),
         cluster_id="test-cluster",
         tenant_id="acme",
         actor_sub="alice@acme",
@@ -131,7 +129,7 @@ def test_serialize_audit_event_none_ts():
 
 def test_serialize_audit_event_datetime_isoformat():
     """_serialize_audit_event renders datetime as ISO8601."""
-    now = datetime(2025, 6, 15, 14, 30, 45, 123456, timezone.utc)
+    now = datetime(2025, 6, 15, 14, 30, 45, 123456, UTC)
     row = _make_row(ts=now)
     result = _serialize_audit_event(row)
     assert result["ts"] == "2025-06-15T14:30:45.123456+00:00"
@@ -160,7 +158,7 @@ def test_serialize_audit_event_null_fields():
     """_serialize_audit_event handles all None optional fields."""
     row = FakeAuditRow(
         id=uuid.uuid4(),
-        ts=datetime.now(timezone.utc),
+        ts=datetime.now(UTC),
         cluster_id="test",
         tenant_id="acme",
         actor_sub="alice",
@@ -189,7 +187,7 @@ def test_serialize_audit_event_null_fields():
 
 def test_serialize_audit_event_all_fields_populated():
     """_serialize_audit_event serializes all populated fields."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     request_id = str(uuid.uuid4())
     resource_id = str(uuid.uuid4())
 
@@ -240,7 +238,7 @@ def test_serialize_audit_event_mixed_buffer_types():
     """_serialize_audit_event handles mix of buffer types."""
     row = FakeAuditRow(
         id=uuid.uuid4(),
-        ts=datetime.now(timezone.utc),
+        ts=datetime.now(UTC),
         cluster_id="test",
         tenant_id="acme",
         actor_sub="alice",

@@ -43,12 +43,8 @@ class Config:
 
     # JWT (kept for API token compatibility)
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", SECRET_KEY)
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(
-        minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "30"))
-    )
-    JWT_REFRESH_TOKEN_EXPIRES = timedelta(
-        days=int(os.getenv("JWT_REFRESH_TOKEN_DAYS", "7"))
-    )
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "30")))
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=int(os.getenv("JWT_REFRESH_TOKEN_DAYS", "7")))
 
     # OIDC token provider (penguin-aaa). Gough is its OWN first-party issuer:
     # it mints ES256 access/id tokens with an OIDCProvider and validates its
@@ -61,9 +57,7 @@ class Config:
     # File-backed ES256 keystore path (production; persists across restarts and
     # is shared across replicas via a mounted secret). Dev/test use an
     # in-memory keystore and ignore this.
-    GOUGH_KEY_STORE_PATH = os.getenv(
-        "GOUGH_KEY_STORE_PATH", "/var/gough/keys/oidc_keys.json"
-    )
+    GOUGH_KEY_STORE_PATH = os.getenv("GOUGH_KEY_STORE_PATH", "/var/gough/keys/oidc_keys.json")
 
     # Database - PyDAL compatible with multi-DB support
     DB_TYPE = os.getenv("DB_TYPE", "postgres")
@@ -137,9 +131,7 @@ class Config:
 
     # Audit Logging
     AUDIT_ENABLED = os.getenv("AUDIT_ENABLED", "true").lower() == "true"
-    AUDIT_RECORDING_ENABLED = os.getenv(
-        "AUDIT_RECORDING_ENABLED", "true"
-    ).lower() == "true"
+    AUDIT_RECORDING_ENABLED = os.getenv("AUDIT_RECORDING_ENABLED", "true").lower() == "true"
     AUDIT_RECORDING_PATH = os.getenv("AUDIT_RECORDING_PATH", "/var/gough/recordings")
 
     @classmethod
@@ -165,15 +157,9 @@ class Config:
 
         # For MySQL, use pymysql driver
         if db_type == "mysql":
-            return (
-                f"mysql://{cls.DB_USER}:{cls.DB_PASS}@"
-                f"{cls.DB_HOST}:{cls.DB_PORT}/{cls.DB_NAME}"
-            )
+            return f"mysql://{cls.DB_USER}:{cls.DB_PASS}@{cls.DB_HOST}:{cls.DB_PORT}/{cls.DB_NAME}"
 
-        return (
-            f"{db_type}://{cls.DB_USER}:{cls.DB_PASS}@"
-            f"{cls.DB_HOST}:{cls.DB_PORT}/{cls.DB_NAME}"
-        )
+        return f"{db_type}://{cls.DB_USER}:{cls.DB_PASS}@{cls.DB_HOST}:{cls.DB_PORT}/{cls.DB_NAME}"
 
     @classmethod
     def validate_secrets(cls) -> None:

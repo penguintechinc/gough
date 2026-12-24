@@ -5,11 +5,11 @@ This module contains all REST API endpoints for Gough organized by domain.
 
 from .agents import agents_bp
 from .audit import audit_bp
+from .biomes import biomes_bp
 from .capacity import capacity_bp
 from .clouds import clouds_bp
 from .clusters import clusters_bp
 from .disks import disks_bp
-from .biomes import biomes_bp
 from .integrations import integrations_bp
 from .ipxe import ipxe_bp
 from .joiner_secrets import joiner_secrets_bp

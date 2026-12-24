@@ -27,11 +27,10 @@ import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
-
 
 # ---------------------------------------------------------------------------
 # Public error types
@@ -128,9 +127,7 @@ class CompiledPlan(BaseModel):
     luks_key_provenance: dict[str, Any] = Field(description="Tier, key name, version")
     lxd_join_token: str = Field(description="Single-use LXD cluster join token")
     phase2_ipxe_script: str = Field(description="iPXE script pointing to deploy image")
-    joiner_secret_refs: list[str] = Field(
-        description="joiner_secrets UUIDs consumed by this plan"
-    )
+    joiner_secret_refs: list[str] = Field(description="joiner_secrets UUIDs consumed by this plan")
     compile_warnings: list[str] = Field(description="Non-fatal warnings")
 
     model_config = {"arbitrary_types_allowed": True}
@@ -173,11 +170,7 @@ def _generate_uuidv7() -> str:
     # bits 63–62: variant 0b10
     # bits 61–0: rand_b (62 bits)
     int_val = (
-        (ts_ms << 80)
-        | (0x7 << 76)
-        | (rand_a << 64)
-        | (0b10 << 62)
-        | (rand_b & 0x3FFFFFFFFFFFFFFF)
+        (ts_ms << 80) | (0x7 << 76) | (rand_a << 64) | (0b10 << 62) | (rand_b & 0x3FFFFFFFFFFFFFFF)
     )
     return str(uuid.UUID(int=int_val))
 
@@ -219,9 +212,7 @@ def _node_satisfies_tag(node_tag: str, required_tag: str) -> bool:
     return False
 
 
-def _node_tag_set_satisfies(
-    node_tags: list[str], required: list[str]
-) -> tuple[bool, list[str]]:
+def _node_tag_set_satisfies(node_tags: list[str], required: list[str]) -> tuple[bool, list[str]]:
     """Check whether *node_tags* satisfies all *required* tags.
 
     Returns (satisfied: bool, missing: list[str]) where missing is the list of
@@ -258,7 +249,7 @@ def _seal_luks_key_dev(raw_key: bytes, vault_client: Any) -> tuple[bytes, dict[s
         "tier": "dev",
         "vault_key_name": _LUKS_KEY_NAME_DEV,
         "key_version": resp.key_version,
-        "sealed_at": datetime.now(timezone.utc).isoformat(),
+        "sealed_at": datetime.now(UTC).isoformat(),
     }
     return sealed, provenance
 
@@ -278,7 +269,7 @@ def _seal_luks_key_tpm2(raw_key: bytes, vault_client: Any) -> tuple[bytes, dict[
         "clevis_config": {"hash": "sha256", "key": "rsa", "pcr_ids": "7"},
         "vault_key_name": _LUKS_KEY_NAME_DEV,
         "key_version": resp.key_version,
-        "sealed_at": datetime.now(timezone.utc).isoformat(),
+        "sealed_at": datetime.now(UTC).isoformat(),
     }
     return sealed, provenance
 
@@ -297,7 +288,7 @@ def _seal_luks_key_tpm2_pin(raw_key: bytes, vault_client: Any) -> tuple[bytes, d
         "clevis_config": {"pcr_ids": "7", "tpm_pin": True},
         "vault_key_name": _LUKS_KEY_NAME_DEV,
         "key_version": resp.key_version,
-        "sealed_at": datetime.now(timezone.utc).isoformat(),
+        "sealed_at": datetime.now(UTC).isoformat(),
     }
     return sealed, provenance
 
@@ -321,7 +312,7 @@ def _seal_luks_key_tang(raw_key: bytes, vault_client: Any) -> tuple[bytes, dict[
         },
         "vault_key_name": _LUKS_KEY_NAME_DEV,
         "key_version": resp.key_version,
-        "sealed_at": datetime.now(timezone.utc).isoformat(),
+        "sealed_at": datetime.now(UTC).isoformat(),
     }
     return sealed, provenance
 
@@ -357,14 +348,10 @@ def _seal_luks_key_cloud_kms(raw_key: bytes, vault_client: Any) -> tuple[bytes, 
     try:
         result = client.encrypt(raw_key)
     except CloudKMSError as exc:
-        _metrics.cloud_kms_luks_seal_total.labels(
-            provider=client.provider, result="error"
-        ).inc()
+        _metrics.cloud_kms_luks_seal_total.labels(provider=client.provider, result="error").inc()
         raise LUKSValidationError(f"cloud-kms LUKS sealing failed: {exc}") from exc
 
-    _metrics.cloud_kms_luks_seal_total.labels(
-        provider=result.provider, result="success"
-    ).inc()
+    _metrics.cloud_kms_luks_seal_total.labels(provider=result.provider, result="success").inc()
 
     provenance: dict[str, Any] = {
         "tier": "cloud-kms",
@@ -372,7 +359,7 @@ def _seal_luks_key_cloud_kms(raw_key: bytes, vault_client: Any) -> tuple[bytes, 
         "cloud_kms_provider": result.provider,
         "cloud_kms_key_id": result.key_id,
         "key_version": result.key_version,
-        "sealed_at": datetime.now(timezone.utc).isoformat(),
+        "sealed_at": datetime.now(UTC).isoformat(),
     }
     return result.ciphertext, provenance
 
@@ -508,11 +495,13 @@ def _render_cni_install(
         "  enabled: true\n"
     )
 
-    write_files.append({
-        "path": "/etc/gough/cilium-values.yaml",
-        "content": cilium_yaml,
-        "permissions": "0644",
-    })
+    write_files.append(
+        {
+            "path": "/etc/gough/cilium-values.yaml",
+            "content": cilium_yaml,
+            "permissions": "0644",
+        }
+    )
 
     # All 14 Cilium CRDs for v1.19.1
     crds = [
@@ -535,7 +524,9 @@ def _render_cni_install(
     crd_base_url = f"https://raw.githubusercontent.com/cilium/cilium/v{version}/install/kubernetes/helm/cilium/crds"
 
     # Pre-apply Gateway API CRDs v1.0.0 (serves both v1 and v1alpha2 for TLSRoute) — before Cilium CRDs
-    runcmds.append("# Pre-apply Gateway API CRDs at v1.0.0 (Cilium 1.19.1 requires TLSRoute v1alpha2)")
+    runcmds.append(
+        "# Pre-apply Gateway API CRDs at v1.0.0 (Cilium 1.19.1 requires TLSRoute v1alpha2)"
+    )
     runcmds.append(
         "kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.0.0/standard-install.yaml || true"
     )
@@ -551,9 +542,7 @@ def _render_cni_install(
     runcmds.append("# Pre-apply Cilium CRDs to prevent operator stuck-on-CRDs deadlock")
     for crd in crds:
         crd_url = f"{crd_base_url}/{crd}.yaml"
-        runcmds.append(
-            f"kubectl apply -f {crd_url} || (echo 'CRD {crd} apply failed' && exit 1)"
-        )
+        runcmds.append(f"kubectl apply -f {crd_url} || (echo 'CRD {crd} apply failed' && exit 1)")
 
     # Helm repo + install (idempotent: install -> helm upgrade --install)
     runcmds.append("helm repo add cilium https://helm.cilium.io/ --force-update")
@@ -580,7 +569,7 @@ def _render_cni_install(
     runcmds.append("# Verify critical Cilium CRDs are present (dal2-beta deadlock prevention)")
     runcmds.append(
         "for crd in ciliumenvoyconfigs.cilium.io ciliumclusterwideenvoyconfigs.cilium.io; do "
-        "kubectl get crd \"$crd\" > /dev/null || (echo \"Critical CRD $crd missing\" && exit 1); done"
+        'kubectl get crd "$crd" > /dev/null || (echo "Critical CRD $crd missing" && exit 1); done'
     )
 
     # Apply CiliumLoadBalancerIPPool for L2 announcements (default: 10.2.0.50-10.2.0.250 for external baseline)
@@ -595,12 +584,16 @@ def _render_cni_install(
         f"  cidrs:\n"
         f"  - cidr: {lb_pool_cidr}\n"
     )
-    write_files.append({
-        "path": "/etc/gough/cilium-lb-pool.yaml",
-        "content": pool_yaml,
-        "permissions": "0644",
-    })
-    runcmds.append("# Apply CiliumLoadBalancerIPPool for type=LoadBalancer services (Cilium replaces MetalLB)")
+    write_files.append(
+        {
+            "path": "/etc/gough/cilium-lb-pool.yaml",
+            "content": pool_yaml,
+            "permissions": "0644",
+        }
+    )
+    runcmds.append(
+        "# Apply CiliumLoadBalancerIPPool for type=LoadBalancer services (Cilium replaces MetalLB)"
+    )
     runcmds.append("kubectl apply -f /etc/gough/cilium-lb-pool.yaml || exit 1")
 
     return (write_files, runcmds, errors)
@@ -689,8 +682,10 @@ def _render_control_plane_frontend(
     if mode == "kube-vip":
         # kube-vip: render static pod manifest + populate init/join
         interface = params.get("interface", "eth0")
-        kube_vip_digest = params.get("kube_vip_image_digest",
-            "sha256:840305b94ef2a89abb3b7fd2b09edfbde690d90052020da4dff90679fe892da2")
+        kube_vip_digest = params.get(
+            "kube_vip_image_digest",
+            "sha256:840305b94ef2a89abb3b7fd2b09edfbde690d90052020da4dff90679fe892da2",
+        )
 
         # Static pod manifest (ARP mode, single NIC)
         kube_vip_manifest = f"""apiVersion: v1
@@ -711,7 +706,7 @@ spec:
       - name: vip_interface
         value: "{interface}"
       - name: vip_address
-        value: "{endpoint.split(':')[0]}"
+        value: "{endpoint.split(":")[0]}"
       - name: vip_leaderelection
         value: "true"
       - name: vip_leadernamespace
@@ -735,11 +730,13 @@ spec:
       path: /etc/kubernetes
     name: etc-kubernetes
 """
-        write_files.append({
-            "path": "/etc/kubernetes/manifests/kube-vip.yaml",
-            "content": kube_vip_manifest,
-            "permissions": "0644",
-        })
+        write_files.append(
+            {
+                "path": "/etc/kubernetes/manifests/kube-vip.yaml",
+                "content": kube_vip_manifest,
+                "permissions": "0644",
+            }
+        )
 
     # Both kube-vip and external: emit kubeadm init/join with endpoint
     if is_bootstrap:
@@ -756,7 +753,9 @@ spec:
         # Install CNI (get mode from params, default: cilium)
         cni_mode = params.get("cni", "cilium")
         cni_params = params.get("cni_params", {})
-        cni_write_files, cni_runcmds, cni_errors = _render_cni_install(cni_mode, cni_params, endpoint)
+        cni_write_files, cni_runcmds, cni_errors = _render_cni_install(
+            cni_mode, cni_params, endpoint
+        )
         write_files.extend(cni_write_files)
         runcmds.extend(cni_runcmds)
         errors.extend(cni_errors)
@@ -847,44 +846,51 @@ spec:
               LOG_FN "watchdog check complete" "ok"
           restartPolicy: OnFailure
 """
-        write_files.append({
-            "path": "/etc/gough/core-agent-watchdog-cronjob.yaml",
-            "content": watchdog_yaml,
-            "permissions": "0644",
-        })
+        write_files.append(
+            {
+                "path": "/etc/gough/core-agent-watchdog-cronjob.yaml",
+                "content": watchdog_yaml,
+                "permissions": "0644",
+            }
+        )
         runcmds.append("# Install gough core-agents watchdog CronJob (self-healing)")
         runcmds.append("kubectl apply -f /etc/gough/core-agent-watchdog-cronjob.yaml || exit 1")
 
         # Emit joiner secrets (placeholder extraction; real impl uses kubeadm hooks)
-        joiner_secrets.append({
-            "cluster_id": cluster_id,
-            "egg_kind": "k8s-primary",
-            "extractor_name": "control_plane_endpoint",
-            "scope": "cluster",
-            "value": endpoint,
-        })
-        joiner_secrets.append({
-            "cluster_id": cluster_id,
-            "egg_kind": "k8s-primary",
-            "extractor_name": "kubeadm_certificate_key",
-            "scope": "cluster",
-            "value": f"<cert-key-from-init>",  # Real impl extracts from kubeadm
-        })
+        joiner_secrets.append(
+            {
+                "cluster_id": cluster_id,
+                "egg_kind": "k8s-primary",
+                "extractor_name": "control_plane_endpoint",
+                "scope": "cluster",
+                "value": endpoint,
+            }
+        )
+        joiner_secrets.append(
+            {
+                "cluster_id": cluster_id,
+                "egg_kind": "k8s-primary",
+                "extractor_name": "kubeadm_certificate_key",
+                "scope": "cluster",
+                "value": "<cert-key-from-init>",  # Real impl extracts from kubeadm
+            }
+        )
     else:
         # Join-as-control-plane: consume token, ca-hash, cert-key from secrets
         token_secret = next(
-            (s for s in joiner_secrets_existing
-             if s.get("extractor_name") == "kubeadm_join_token"),
+            (s for s in joiner_secrets_existing if s.get("extractor_name") == "kubeadm_join_token"),
             None,
         )
         ca_hash_secret = next(
-            (s for s in joiner_secrets_existing
-             if s.get("extractor_name") == "kubeadm_ca_hash"),
+            (s for s in joiner_secrets_existing if s.get("extractor_name") == "kubeadm_ca_hash"),
             None,
         )
         cert_key_secret = next(
-            (s for s in joiner_secrets_existing
-             if s.get("extractor_name") == "kubeadm_certificate_key"),
+            (
+                s
+                for s in joiner_secrets_existing
+                if s.get("extractor_name") == "kubeadm_certificate_key"
+            ),
             None,
         )
 
@@ -893,7 +899,11 @@ spec:
                 PlanValidationError(
                     code="cloud_init_validation_error",
                     message="Join-as-control-plane requires kubeadm_join_token, kubeadm_ca_hash, and kubeadm_certificate_key joiner secrets",
-                    details={"has_token": bool(token_secret), "has_ca_hash": bool(ca_hash_secret), "has_cert_key": bool(cert_key_secret)},
+                    details={
+                        "has_token": bool(token_secret),
+                        "has_ca_hash": bool(ca_hash_secret),
+                        "has_cert_key": bool(cert_key_secret),
+                    },
                 )
             )
             return (write_files, runcmds, joiner_secrets, errors)
@@ -993,7 +1003,7 @@ def _merge_cloud_init(biomes_in_order: list[dict[str, Any]]) -> tuple[str, list[
         biome_name = biome.get("name", f"biome-{biome.get('id', '?')}")
 
         # Handle write_files
-        for wf in (ci.get("write_files") or []):
+        for wf in ci.get("write_files") or []:
             path = wf.get("path", "")
             if path in merged_write_files:
                 collision_errors.append(
@@ -1007,7 +1017,7 @@ def _merge_cloud_init(biomes_in_order: list[dict[str, Any]]) -> tuple[str, list[
                 merged_write_files[path] = biome_name
 
         # Handle runcmd
-        for cmd in (ci.get("runcmd") or []):
+        for cmd in ci.get("runcmd") or []:
             merged_runcmds.append(cmd)
 
     if collision_errors:
@@ -1040,7 +1050,7 @@ def _merge_cloud_init_with_errors(
         ci = biome.get("cloud_init") or {}
         biome_name = biome.get("name", f"biome-{biome.get('id', '?')}")
 
-        for wf in (ci.get("write_files") or []):
+        for wf in ci.get("write_files") or []:
             path = wf.get("path", "")
             if path in merged_write_files:
                 errors.append(
@@ -1060,7 +1070,7 @@ def _merge_cloud_init_with_errors(
             else:
                 merged_write_files[path] = biome_name
 
-        for cmd in (ci.get("runcmd") or []):
+        for cmd in ci.get("runcmd") or []:
             merged_runcmds.append(cmd)
 
     if errors:
@@ -1163,9 +1173,7 @@ def _topo_sort(
             in_degree[eid] += 1
             adj[dep_id].append(eid)
 
-    queue: deque[int] = deque(
-        eid for eid, deg in in_degree.items() if deg == 0
-    )
+    queue: deque[int] = deque(eid for eid, deg in in_degree.items() if deg == 0)
     sorted_ids: list[int] = []
 
     while queue:
@@ -1407,11 +1415,7 @@ def _resolve_joiner_secrets(
                 | (tbl.expires_at > now)
             )
         )
-        row = (
-            db_session(query)
-            .select(tbl.id, orderby=~tbl.created_at, limitby=(0, 1))
-            .first()
-        )
+        row = db_session(query).select(tbl.id, orderby=~tbl.created_at, limitby=(0, 1)).first()
 
         if row is None:
             if optional:
@@ -1455,9 +1459,7 @@ def _parse_semver(version: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
-def _satisfies_version_range(
-    actual: str, version_min: str | None, version_max: str | None
-) -> bool:
+def _satisfies_version_range(actual: str, version_min: str | None, version_max: str | None) -> bool:
     """Check if *actual* satisfies [version_min, version_max] range."""
     av = _parse_semver(actual)
     if version_min and av < _parse_semver(version_min):
@@ -1555,12 +1557,10 @@ class PlanCompiler:
         errors.extend(self._check_vram(biome_nodes, node))
 
         # 5. Joiner-secret availability
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cluster_id = plan_request.cluster_id
         for egg_node in biome_nodes.values():
-            _, js_errors = _resolve_joiner_secrets(
-                self.db_session, egg_node, cluster_id, now
-            )
+            _, js_errors = _resolve_joiner_secrets(self.db_session, egg_node, cluster_id, now)
             errors.extend(js_errors)
 
         # 6. Version range checks
@@ -1661,22 +1661,18 @@ class PlanCompiler:
         del raw_luks_key  # zero-like: let GC handle it
 
         # Step 8: joiner-secret resolution
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cluster_id = plan_request.cluster_id
         all_js_refs: list[str] = []
         for eid in sorted_ids:
             egg_node = biome_nodes[eid]
-            refs, js_errors = _resolve_joiner_secrets(
-                self.db_session, egg_node, cluster_id, now
-            )
+            refs, js_errors = _resolve_joiner_secrets(self.db_session, egg_node, cluster_id, now)
             if js_errors:
                 raise PlanCompilationError(js_errors)
             all_js_refs.extend(refs)
 
         # Step 9: LXD join token
-        lxd_token_obj = self.lxd_client.mint_join_token(
-            cluster_id or "default", ttl_seconds=3600
-        )
+        lxd_token_obj = self.lxd_client.mint_join_token(cluster_id or "default", ttl_seconds=3600)
         lxd_join_token = lxd_token_obj.token
 
         # Step 10: plan ID + iPXE script
@@ -1769,7 +1765,9 @@ class PlanCompiler:
                 consumes_list: list[dict[str, Any]] = []
                 for c in consumes:
                     if isinstance(c, str):
-                        consumes_list.append({"biome_kind": c, "extractor_name": "", "scope": "cluster"})
+                        consumes_list.append(
+                            {"biome_kind": c, "extractor_name": "", "scope": "cluster"}
+                        )
                     elif isinstance(c, dict):
                         # Backward-compat: remap egg_kind → biome_kind if needed
                         c_compat = dict(c)
@@ -1875,7 +1873,11 @@ class PlanCompiler:
             elif isinstance(hw_tags_raw, str):
                 try:
                     parsed = json.loads(hw_tags_raw)
-                    hw_tags = parsed if isinstance(parsed, list) else list(parsed.keys() if isinstance(parsed, dict) else [])
+                    hw_tags = (
+                        parsed
+                        if isinstance(parsed, list)
+                        else list(parsed.keys() if isinstance(parsed, dict) else [])
+                    )
                 except (json.JSONDecodeError, TypeError):
                     hw_tags = []
 
@@ -1922,9 +1924,7 @@ class PlanCompiler:
         for eid, egg_node in biome_nodes.items():
             needs_gpu = egg_node.storage_requirements.get("needs_gpu")
             if needs_gpu:
-                errors.extend(
-                    _check_vram_requirements(node, eid, egg_node.biome_name, needs_gpu)
-                )
+                errors.extend(_check_vram_requirements(node, eid, egg_node.biome_name, needs_gpu))
         return errors
 
     def _check_version_ranges(

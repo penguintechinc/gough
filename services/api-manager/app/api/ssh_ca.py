@@ -13,14 +13,14 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from quart import Blueprint, g, jsonify, request
+from quart import Blueprint, jsonify, request
 
+from ..audit import AuditEventType, get_audit_logger
 from ..db.run_db import run_db
 from ..middleware import auth_required, get_current_user, roles_required
-from ..audit import AuditEventType, get_audit_logger
 from ..models import get_db
 from ..permissions import check_shell_access
-from ..ssh_ca import SSHCertificateAuthority, SSHCAException
+from ..ssh_ca import SSHCAException, SSHCertificateAuthority
 
 log = logging.getLogger(__name__)
 
@@ -58,9 +58,7 @@ async def initialize_ca():
         existing_ca = await run_db(_fetch_existing)
         if existing_ca:
             return (
-                jsonify(
-                    {"error": "Certificate Authority already initialized"}
-                ),
+                jsonify({"error": "Certificate Authority already initialized"}),
                 409,
             )
 
@@ -70,11 +68,7 @@ async def initialize_ca():
 
         # Store CA configuration in database
         json_data = await request.get_json()
-        ca_name = (
-            json_data.get("ca_name", "Gough SSH CA")
-            if json_data
-            else "Gough SSH CA"
-        )
+        ca_name = json_data.get("ca_name", "Gough SSH CA") if json_data else "Gough SSH CA"
 
         # Regression: gh-22. Off the event loop via run_db() instead of
         # blocking the request coroutine inline.
@@ -97,14 +91,16 @@ async def initialize_ca():
         # inline.
         audit_logger = get_audit_logger()
         if audit_logger:
-            await run_db(lambda: audit_logger.log(
-                event_type=AuditEventType.CERT_ISSUED,
-                message=f"SSH CA initialized: {ca_name}",
-                user_id=current_user["id"],
-                resource_type="ssh_ca",
-                resource_id="0",
-                details={"action": "ca_initialization", "ca_name": ca_name},
-            ))
+            await run_db(
+                lambda: audit_logger.log(
+                    event_type=AuditEventType.CERT_ISSUED,
+                    message=f"SSH CA initialized: {ca_name}",
+                    user_id=current_user["id"],
+                    resource_type="ssh_ca",
+                    resource_id="0",
+                    details={"action": "ca_initialization", "ca_name": ca_name},
+                )
+            )
 
         log.info(f"SSH CA initialized by user {current_user['id']}")
 
@@ -221,9 +217,7 @@ async def sign_certificate():
 
     if not isinstance(validity_seconds, int) or validity_seconds <= 0:
         return (
-            jsonify(
-                {"error": "validity_seconds must be a positive integer"}
-            ),
+            jsonify({"error": "validity_seconds must be a positive integer"}),
             400,
         )
 
@@ -235,20 +229,11 @@ async def sign_certificate():
         # coroutine inline (check_shell_access issues its own direct
         # penguin-dal reads -- app.permissions.check_resource_permission).
         def _check_access() -> bool:
-            return check_shell_access(
-                current_user["id"], resource_type, resource_id
-            )
+            return check_shell_access(current_user["id"], resource_type, resource_id)
 
         if not await run_db(_check_access):
             return (
-                jsonify(
-                    {
-                        "error": (
-                            "User does not have shell access to this "
-                            "resource"
-                        )
-                    }
-                ),
+                jsonify({"error": ("User does not have shell access to this resource")}),
                 400,
             )
 
@@ -282,19 +267,21 @@ async def sign_certificate():
         # inline.
         audit_logger = get_audit_logger()
         if audit_logger:
-            await run_db(lambda: audit_logger.log(
-                event_type=AuditEventType.CERT_ISSUED,
-                message=f"Certificate signed for {resource_type}/{resource_id}",
-                user_id=current_user["id"],
-                resource_type=resource_type,
-                resource_id=resource_id,
-                details={
-                    "action": "certificate_signed",
-                    "principals": principals,
-                    "validity_seconds": validity_seconds,
-                    "key_id": key_id,
-                },
-            ))
+            await run_db(
+                lambda: audit_logger.log(
+                    event_type=AuditEventType.CERT_ISSUED,
+                    message=f"Certificate signed for {resource_type}/{resource_id}",
+                    user_id=current_user["id"],
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    details={
+                        "action": "certificate_signed",
+                        "principals": principals,
+                        "validity_seconds": validity_seconds,
+                        "key_id": key_id,
+                    },
+                )
+            )
 
         log.info(
             f"SSH certificate signed for user {current_user['id']} "

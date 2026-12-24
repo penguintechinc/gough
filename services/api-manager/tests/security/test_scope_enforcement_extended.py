@@ -5,18 +5,17 @@ Coverage targets:
 - Error handling for missing/insufficient scopes
 """
 
-import pytest
-from unittest.mock import Mock, MagicMock, patch, AsyncMock
 from types import SimpleNamespace
 
+import pytest
 
 # Note: The actual scope_enforcement module implementation is needed
 # to write proper tests. This template shows the testing patterns.
 
+
 @pytest.fixture
 def scope_enforcement_app(monkeypatch, app):
     """Setup app with scope enforcement."""
-    import importlib
     import app.middleware as mw_mod
 
     def _passthrough(*dargs, **dkwargs):
@@ -29,6 +28,7 @@ def scope_enforcement_app(monkeypatch, app):
     @app.before_request
     async def _inject_context():
         from quart import g
+
         g.current_user = {
             "id": 1,
             "username": "admin",
@@ -43,11 +43,13 @@ def scope_enforcement_app(monkeypatch, app):
         g.tenant_context = SimpleNamespace(tenant_id="default")
         g.principal = SimpleNamespace(
             sub="admin",
-            scopes=frozenset([
-                "gough.read",
-                "gough.write",
-                "gough.admin",
-            ]),
+            scopes=frozenset(
+                [
+                    "gough.read",
+                    "gough.write",
+                    "gough.admin",
+                ]
+            ),
             tenant_id="default",
         )
 
@@ -86,9 +88,11 @@ class TestScopeEnforcement:
     @pytest.mark.asyncio
     async def test_scope_missing_returns_403(self, scope_enforcement_app):
         """Test endpoint returns 403 when scope missing."""
+
         @scope_enforcement_app.before_request
         async def _limited_scopes():
             from quart import g
+
             g.current_user = {
                 "id": 2,
                 "username": "viewer",
@@ -184,11 +188,13 @@ class TestScopeFormats:
 
     def test_scope_uniqueness(self):
         """Test scopes in a set are unique."""
-        scopes = frozenset([
-            "gough.read",
-            "gough.write",
-            "gough.read",  # Duplicate
-        ])
+        scopes = frozenset(
+            [
+                "gough.read",
+                "gough.write",
+                "gough.read",  # Duplicate
+            ]
+        )
         assert len(scopes) == 2  # Should deduplicate
 
     def test_scope_string_immutability(self):

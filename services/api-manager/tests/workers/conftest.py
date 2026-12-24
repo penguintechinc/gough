@@ -164,7 +164,6 @@ _install_stubs()
 
 import os
 import threading
-from types import SimpleNamespace
 
 import pytest
 
@@ -218,8 +217,10 @@ def dal(db_url, monkeypatch):
     )
 
     from app.db import database as db_mod
+
     monkeypatch.setattr(db_mod, "get_db", lambda: db)
     import app.workers.smart_sweeper as sweeper_mod
+
     monkeypatch.setattr(sweeper_mod, "get_db", lambda: db)
 
     yield db
@@ -276,6 +277,7 @@ def clear_prometheus_registry() -> None:
     """
     try:
         from prometheus_client import REGISTRY
+
         # Clear all collectors from the registry
         for collector in list(REGISTRY._collector_to_names.keys()):
             try:
@@ -288,6 +290,7 @@ def clear_prometheus_registry() -> None:
     # Also clear after the test
     try:
         from prometheus_client import REGISTRY
+
         for collector in list(REGISTRY._collector_to_names.keys()):
             try:
                 REGISTRY.unregister(collector)
@@ -295,5 +298,3 @@ def clear_prometheus_registry() -> None:
                 pass
     except ImportError:
         pass
-
-

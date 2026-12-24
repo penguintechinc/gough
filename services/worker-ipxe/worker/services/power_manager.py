@@ -1,18 +1,17 @@
-"""
-Power management for bare metal machines.
+"""Power management for bare metal machines.
 
 Supports IPMI, Redfish, and Wake-on-LAN for remote power control.
 """
 
 import asyncio
-import structlog
-import subprocess
-import os
-import ssl
-import socket
 import hashlib
-from typing import Optional, Literal
+import os
+import socket
+import ssl
 from dataclasses import dataclass
+from typing import Literal
+
+import structlog
 
 logger = structlog.get_logger()
 
@@ -28,7 +27,7 @@ class BMCCredentials:
     username: str
     password: str
     power_type: str  # ipmi, redfish, wol
-    cert_fingerprint: Optional[str] = None  # SHA-256 fingerprint for cert pinning
+    cert_fingerprint: str | None = None  # SHA-256 fingerprint for cert pinning
 
 
 def _get_bmc_cert_fingerprint(host: str, port: int = 443, timeout: float = 10.0) -> str:
@@ -57,7 +56,9 @@ def _normalize_fingerprint(fp: str) -> str:
     return ":".join(cleaned[i : i + 2] for i in range(0, len(cleaned), 2))
 
 
-def _verify_bmc_cert(host: str, expected_fingerprint: Optional[str], port: int = 443, timeout: float = 10.0) -> bool:
+def _verify_bmc_cert(
+    host: str, expected_fingerprint: str | None, port: int = 443, timeout: float = 10.0
+) -> bool:
     """Verify BMC certificate fingerprint.
 
     If expected_fingerprint is set, verifies it matches the live cert.
@@ -110,8 +111,7 @@ class PowerManager:
         credentials: BMCCredentials,
         action: PowerAction,
     ) -> tuple[bool, str]:
-        """
-        Execute power control action.
+        """Execute power control action.
 
         Returns:
             (success: bool, message: str)
@@ -147,10 +147,14 @@ class PowerManager:
         # Build ipmitool command
         cmd = [
             "ipmitool",
-            "-I", "lanplus",
-            "-H", credentials.address,
-            "-U", credentials.username,
-            "-P", credentials.password,
+            "-I",
+            "lanplus",
+            "-H",
+            credentials.address,
+            "-U",
+            credentials.username,
+            "-P",
+            credentials.password,
             *ipmi_cmd.split(),
         ]
 
@@ -191,7 +195,7 @@ class PowerManager:
                 )
                 return False, error
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.error(
                 "ipmi_command_timeout",
                 address=credentials.address,
@@ -240,7 +244,9 @@ class PowerManager:
             return False, f"Certificate verification failed: {e}"
 
         # Redfish API endpoint
-        redfish_url = f"https://{credentials.address}/redfish/v1/Systems/1/Actions/ComputerSystem.Reset"
+        redfish_url = (
+            f"https://{credentials.address}/redfish/v1/Systems/1/Actions/ComputerSystem.Reset"
+        )
 
         payload = {"ResetType": reset_type}
 
@@ -322,8 +328,7 @@ class PowerManager:
         credentials: BMCCredentials,
         action: PowerAction,
     ) -> tuple[bool, str]:
-        """
-        Wake-on-LAN power control.
+        """Wake-on-LAN power control.
 
         Note: WOL can only power ON machines, not OFF.
         """
@@ -388,8 +393,7 @@ class PowerManager:
         device: Literal["pxe", "disk", "bios"],
         persistent: bool = False,
     ) -> tuple[bool, str]:
-        """
-        Set next boot device via IPMI.
+        """Set next boot device via IPMI.
 
         Args:
             credentials: BMC credentials
@@ -414,11 +418,18 @@ class PowerManager:
         persistence = "persistent" if persistent else "options=efiboot"
         cmd = [
             "ipmitool",
-            "-I", "lanplus",
-            "-H", credentials.address,
-            "-U", credentials.username,
-            "-P", credentials.password,
-            "chassis", "bootdev", ipmi_device, persistence,
+            "-I",
+            "lanplus",
+            "-H",
+            credentials.address,
+            "-U",
+            credentials.username,
+            "-P",
+            credentials.password,
+            "chassis",
+            "bootdev",
+            ipmi_device,
+            persistence,
         ]
 
         try:

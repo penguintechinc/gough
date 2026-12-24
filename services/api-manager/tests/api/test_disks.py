@@ -8,6 +8,7 @@ smart-recheck (NATS path + queue fallback).
 from __future__ import annotations
 
 import json
+from datetime import UTC
 from types import SimpleNamespace
 
 import pytest
@@ -36,9 +37,7 @@ def test_partition_spec_rejects_unknown_encryption(disks_app):
     from app.api.disks import PartitionSpec
 
     with pytest.raises(Exception):
-        PartitionSpec(
-            index=1, mount_point="/", size_mb=100, fs_type="ext4", encryption="aes"
-        )
+        PartitionSpec(index=1, mount_point="/", size_mb=100, fs_type="ext4", encryption="aes")
 
 
 def test_partition_spec_rejects_relative_mount(disks_app):
@@ -91,9 +90,7 @@ def test_render_sgdisk_script_includes_luks_marker(disks_app):
 
     fake_disk = SimpleNamespace(device_path="/dev/sda")
     parts = [
-        PartitionSpec(
-            index=1, mount_point="/", size_mb=1024, fs_type="ext4", encryption="luks2"
-        )
+        PartitionSpec(index=1, mount_point="/", size_mb=1024, fs_type="ext4", encryption="luks2")
     ]
     out = render_sgdisk_script(fake_disk, parts)
     assert "encryption=luks2" in out
@@ -119,10 +116,11 @@ def test_detect_write_files_collision_skips_swap(dal, seed_node):
 
 
 def test_detect_write_files_collision_against_other_disk_plan(dal, seed_node):
-    from app.api.disks import detect_write_files_collision
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    from app.api.disks import detect_write_files_collision
+
+    now = datetime.now(UTC)
     dal.disk_plans.insert(
         node_id=seed_node.node_id,
         disk_id=seed_node.sdb,
@@ -137,9 +135,7 @@ def test_detect_write_files_collision_against_other_disk_plan(dal, seed_node):
     )
     dal.commit()
 
-    found = detect_write_files_collision(
-        dal, seed_node.node_id, seed_node.sda, ["/data"], "acme"
-    )
+    found = detect_write_files_collision(dal, seed_node.node_id, seed_node.sda, ["/data"], "acme")
     assert found == "/data"
 
 
@@ -200,6 +196,7 @@ async def test_plan_dry_run_returns_script_no_rows_written(client, seed_node, da
     # Verify no disk plans were written in dry-run mode
     # Use a truthy column filter to count all rows
     from sqlalchemy import literal
+
     assert dal(dal.disk_plans.id != literal(None)).count() == 0
 
 
@@ -239,13 +236,20 @@ async def test_plan_replan_replaces_previous(client, seed_node, dal):
 
 @pytest.mark.asyncio
 async def test_plan_rejects_collision_with_other_disk(client, seed_node, dal):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     dal.disk_plans.insert(
-        node_id=seed_node.node_id, disk_id=seed_node.sdb, tenant_id="acme",
-        partition_index=1, mount_point="/data", size_bytes=1, fs_type="xfs",
-        encryption="none", created_at=now, updated_at=now,
+        node_id=seed_node.node_id,
+        disk_id=seed_node.sdb,
+        tenant_id="acme",
+        partition_index=1,
+        mount_point="/data",
+        size_bytes=1,
+        fs_type="xfs",
+        encryption="none",
+        created_at=now,
+        updated_at=now,
     )
     dal.commit()
 
@@ -279,9 +283,7 @@ async def test_plan_rejects_duplicate_partition_indexes(client, seed_node):
 async def test_plan_rejects_oversize_partitions(client, seed_node):
     # disk capacity is 512 GB; plan asks for 1 TB
     body = {
-        "partitions": [
-            {"index": 1, "mount_point": "/", "size_mb": 1024 * 1024, "fs_type": "ext4"}
-        ]
+        "partitions": [{"index": 1, "mount_point": "/", "size_mb": 1024 * 1024, "fs_type": "ext4"}]
     }
     resp = await client.post(
         f"/api/v1/nodes/{seed_node.node_id}/disks/{seed_node.sda}/plan", json=body
@@ -294,9 +296,7 @@ async def test_plan_rejects_oversize_partitions(client, seed_node):
 @pytest.mark.asyncio
 async def test_plan_404_unknown_disk(client, seed_node):
     body = {"partitions": [{"index": 1, "mount_point": "/", "size_mb": 1, "fs_type": "ext4"}]}
-    resp = await client.post(
-        f"/api/v1/nodes/{seed_node.node_id}/disks/9999/plan", json=body
-    )
+    resp = await client.post(f"/api/v1/nodes/{seed_node.node_id}/disks/9999/plan", json=body)
     assert resp.status_code == 404
 
 
@@ -361,9 +361,7 @@ async def test_patch_storage_backend_assignment(client, seed_node, dal):
 
 @pytest.mark.asyncio
 async def test_patch_empty_body_422(client, seed_node):
-    resp = await client.patch(
-        f"/api/v1/nodes/{seed_node.node_id}/disks/{seed_node.sda}", json={}
-    )
+    resp = await client.patch(f"/api/v1/nodes/{seed_node.node_id}/disks/{seed_node.sda}", json={})
     assert resp.status_code == 422
 
 
@@ -444,16 +442,12 @@ async def test_smart_recheck_falls_back_to_queue(client, disks_app, seed_node, d
 
 @pytest.mark.asyncio
 async def test_smart_recheck_404_unknown_disk(client, seed_node):
-    resp = await client.post(
-        f"/api/v1/nodes/{seed_node.node_id}/disks/9999/smart-recheck"
-    )
+    resp = await client.post(f"/api/v1/nodes/{seed_node.node_id}/disks/9999/smart-recheck")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_smart_recheck_falls_back_when_nats_publish_raises(
-    client, disks_app, seed_node, dal
-):
+async def test_smart_recheck_falls_back_when_nats_publish_raises(client, disks_app, seed_node, dal):
     class BoomNats:
         def publish(self, subject, payload):  # noqa: D401
             raise RuntimeError("nats down")
@@ -476,17 +470,24 @@ async def test_smart_recheck_falls_back_when_nats_publish_raises(
 async def test_disk_in_other_tenant_is_invisible(client, dal, seed_node):
     """A disk on a different tenant must not be returnable via this tenant's
     routes — even if the URL guesses the disk_id correctly."""
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc)
+    from datetime import datetime
+
+    now = datetime.now(UTC)
     other_node = dal.nodes.insert(
-        tenant_id="rival", name="rival-1", state="ready",
+        tenant_id="rival",
+        name="rival-1",
+        state="ready",
         dmi_uuid="11111111-1111-1111-1111-111111111111",
         primary_nic_mac="aa:bb:cc:dd:ee:99",
     )
     other_disk = dal.disks.insert(
-        node_id=other_node, tenant_id="rival", device_path="/dev/sda",
-        capacity_bytes=1, smart_status="passed",
-        created_at=now, updated_at=now,
+        node_id=other_node,
+        tenant_id="rival",
+        device_path="/dev/sda",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     dal.commit()
     resp = await client.patch(

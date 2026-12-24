@@ -30,10 +30,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import wraps
-from typing import Any, Callable, Optional, cast
+from typing import Any, cast
 
 from quart import Blueprint, current_app, g, jsonify, request
 
@@ -57,9 +58,11 @@ FLAG_ANYCAST_FRONTEND = "gough.anycast-frontend"
 @dataclass(slots=True)
 class JoinResult:
     """Result of kubeadm join operation."""
+
     success: bool
     duration_seconds: float
-    error: Optional[str] = None
+    error: str | None = None
+
 
 primary_bp = Blueprint("primary", __name__)
 
@@ -80,31 +83,36 @@ def _scope_required(*required_scopes: str) -> Callable:
             if principal is not None:
                 granted = getattr(principal, "scopes", frozenset())
                 if not required.issubset(granted):
-                    return jsonify({
-                        "status": "error",
-                        "error": {
-                            "code": "forbidden_scope",
-                            "message": "Insufficient scope",
-                            "details": {"required": sorted(required)},
-                        },
-                    }), 403
+                    return jsonify(
+                        {
+                            "status": "error",
+                            "error": {
+                                "code": "forbidden_scope",
+                                "message": "Insufficient scope",
+                                "details": {"required": sorted(required)},
+                            },
+                        }
+                    ), 403
                 return await fn(*args, **kwargs)
 
             user = getattr(g, "current_user", None)
             if user is not None:
                 from ..security.scope_enforcement import extract_scopes_from_jwt
+
                 granted = extract_scopes_from_jwt(user.get("_jwt_payload") or {})
                 if required.issubset(granted):
                     return await fn(*args, **kwargs)
 
-            return jsonify({
-                "status": "error",
-                "error": {
-                    "code": "forbidden_scope",
-                    "message": "Insufficient scope",
-                    "details": {"required": sorted(required)},
-                },
-            }), 403
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "forbidden_scope",
+                        "message": "Insufficient scope",
+                        "details": {"required": sorted(required)},
+                    },
+                }
+            ), 403
 
         return wrapper
 
@@ -113,6 +121,7 @@ def _scope_required(*required_scopes: str) -> Callable:
 
 def _mfa_required(fn: Callable) -> Callable:
     """Enforce that the request principal has completed MFA."""
+
     @wraps(fn)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         principal = getattr(g, "principal", None)
@@ -122,14 +131,16 @@ def _mfa_required(fn: Callable) -> Callable:
         if not verified:
             verified = bool(getattr(g, "mfa_verified", False))
         if not verified:
-            return jsonify({
-                "status": "error",
-                "error": {
-                    "code": "forbidden_mfa_required",
-                    "message": "MFA required for this operation",
-                    "details": {},
-                },
-            }), 403
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "forbidden_mfa_required",
+                        "message": "MFA required for this operation",
+                        "details": {},
+                    },
+                }
+            ), 403
         return await fn(*args, **kwargs)
 
     return wrapper
@@ -146,6 +157,7 @@ def _cluster_id() -> str:
         return current_app.config.get("CLUSTER_ID", "default")
     except Exception:
         import os
+
         return os.getenv("CLUSTER_ID", "default")
 
 
@@ -172,44 +184,46 @@ async def get_primary_status():
     """
     cluster_id = _cluster_id()
 
-    return jsonify({
-        "status": "success",
-        "data": {
-            "cluster_id": cluster_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "services": {
-                "postgres": {
-                    "quorum_healthy": True,
-                    "leader_node_id": 1,
-                    "followers": [2, 3],
-                    "last_heartbeat": datetime.now(timezone.utc).isoformat(),
-                    "replication_lag_seconds": 0,
-                },
-                "vault": {
-                    "quorum_healthy": True,
-                    "leader_node_id": 1,
-                    "unsealed": True,
-                    "last_heartbeat": datetime.now(timezone.utc).isoformat(),
-                },
-                "spire": {
-                    "quorum_healthy": True,
-                    "leader_node_id": 1,
-                    "last_heartbeat": datetime.now(timezone.utc).isoformat(),
-                },
-                "k8s_control_plane": {
-                    "quorum_healthy": True,
-                    "master_count": 3,
-                    "ready_count": 3,
-                    "last_heartbeat": datetime.now(timezone.utc).isoformat(),
+    return jsonify(
+        {
+            "status": "success",
+            "data": {
+                "cluster_id": cluster_id,
+                "timestamp": datetime.now(UTC).isoformat(),
+                "services": {
+                    "postgres": {
+                        "quorum_healthy": True,
+                        "leader_node_id": 1,
+                        "followers": [2, 3],
+                        "last_heartbeat": datetime.now(UTC).isoformat(),
+                        "replication_lag_seconds": 0,
+                    },
+                    "vault": {
+                        "quorum_healthy": True,
+                        "leader_node_id": 1,
+                        "unsealed": True,
+                        "last_heartbeat": datetime.now(UTC).isoformat(),
+                    },
+                    "spire": {
+                        "quorum_healthy": True,
+                        "leader_node_id": 1,
+                        "last_heartbeat": datetime.now(UTC).isoformat(),
+                    },
+                    "k8s_control_plane": {
+                        "quorum_healthy": True,
+                        "master_count": 3,
+                        "ready_count": 3,
+                        "last_heartbeat": datetime.now(UTC).isoformat(),
+                    },
                 },
             },
-        },
-        "meta": {
-            "version": 1,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "request_id": _request_id(),
-        },
-    }), 200
+            "meta": {
+                "version": 1,
+                "timestamp": datetime.now(UTC).isoformat(),
+                "request_id": _request_id(),
+            },
+        }
+    ), 200
 
 
 async def _check_etcd_quorum(etcd_client: Any) -> bool:
@@ -233,7 +247,7 @@ async def _get_joiner_secrets(db: Any, cluster_id: str) -> dict[str, str]:
     secrets: dict[str, str] = {}
 
     def _fetch_rows() -> Any:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         query = (
             (db.joiner_secrets.cluster_id == cluster_id)
             & (db.joiner_secrets.revoked_at == None)  # noqa: E711 — DAL idiom
@@ -281,18 +295,23 @@ async def replace_primary():
     reason = body.get("reason")
 
     if not old_node_id or not new_node_id:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "old_node_id and new_node_id are required"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": "old_node_id and new_node_id are required",
+                },
+            }
+        ), 422
 
     if not reason:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "reason is required"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "validation_failed", "message": "reason is required"},
+            }
+        ), 422
 
     db = get_db()
     etcd_host = current_app.config.get("ETCD_HOST", "localhost")
@@ -301,22 +320,22 @@ async def replace_primary():
 
     try:
         import aetcd  # deferred — module import shouldn't hard-require this
-        async with aetcd.Client(host=etcd_host, port=etcd_port) as etcd_client:
 
+        async with aetcd.Client(host=etcd_host, port=etcd_port) as etcd_client:
             # Check quorum before starting
             if not await _check_etcd_quorum(etcd_client):
-                return jsonify({
-                    "status": "error",
-                    "error": {"code": "quorum_loss",
-                        "message": "etcd quorum is unhealthy"},
-                }), 409
+                return jsonify(
+                    {
+                        "status": "error",
+                        "error": {"code": "quorum_loss", "message": "etcd quorum is unhealthy"},
+                    }
+                ), 409
 
             # Cordon and evict pods from old node (mocked kubectl)
             log.info(f"Cordoning node {old_node_id}")
             await asyncio.to_thread(
                 lambda: __import__("subprocess").run(
-                    ["kubectl", "cordon", str(old_node_id)],
-                    check=False, capture_output=True
+                    ["kubectl", "cordon", str(old_node_id)], check=False, capture_output=True
                 )
             )
 
@@ -358,49 +377,64 @@ async def replace_primary():
                     members = [m async for m in etcd_client.members()]
                     if any(m.name == str(new_node_id) for m in members):
                         log.info(f"Node {new_node_id} joined etcd cluster")
-                        return jsonify({
-                            "status": "success",
-                            "data": {
-                                "cluster_id": cluster_id,
-                                "old_node_id": old_node_id,
-                                "new_node_id": new_node_id,
-                                "duration_seconds": asyncio.get_event_loop().time() - start,
-                            },
-                        }), 200
+                        return jsonify(
+                            {
+                                "status": "success",
+                                "data": {
+                                    "cluster_id": cluster_id,
+                                    "old_node_id": old_node_id,
+                                    "new_node_id": new_node_id,
+                                    "duration_seconds": asyncio.get_event_loop().time() - start,
+                                },
+                            }
+                        ), 200
                 except Exception:
                     pass
                 await asyncio.sleep(5)
 
-            return jsonify({
-                "status": "error",
-                "error": {"code": "timeout",
-                    "message": f"New node {new_node_id} failed to join etcd within {timeout_seconds}s"},
-            }), 504
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "timeout",
+                        "message": f"New node {new_node_id} failed to join etcd within {timeout_seconds}s",
+                    },
+                }
+            ), 504
 
     except Exception as e:
         log.error(f"Primary replace failed: {e}")
-        return jsonify({
-            "status": "error",
-            "error": {"code": "internal_error",
-                "message": str(e)},
-        }), 500
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "internal_error", "message": str(e)},
+            }
+        ), 500
 
 
-async def _etcd_snapshot_restore(
-    surviving_node_id: str,
-    snapshot_path: str
-) -> Optional[str]:
+async def _etcd_snapshot_restore(surviving_node_id: str, snapshot_path: str) -> str | None:
     """Snapshot and restore etcd to single-member cluster. Return restored config or None."""
     try:
         import subprocess
+
         # etcdctl snapshot restore with single-member config
         result = await asyncio.to_thread(
             subprocess.run,
-            ["etcdctl", "snapshot", "restore", snapshot_path,
-             "--name", "recovered", "--initial-cluster", "recovered=http://localhost:2380"],
-            check=True, capture_output=True, text=True
+            [
+                "etcdctl",
+                "snapshot",
+                "restore",
+                snapshot_path,
+                "--name",
+                "recovered",
+                "--initial-cluster",
+                "recovered=http://localhost:2380",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        return f"/var/lib/etcd-recovered"
+        return "/var/lib/etcd-recovered"
     except Exception as e:
         log.error(f"etcd snapshot restore failed: {e}")
         return None
@@ -427,19 +461,27 @@ async def force_recover_quorum():
     confirmation = body.get("typed_cluster_name_confirmation")
 
     if not surviving_node_id or not reason:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "surviving_node_id and reason are required"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": "surviving_node_id and reason are required",
+                },
+            }
+        ), 422
 
     # Typed confirmation guard (hard requirement for break-glass)
     if confirmation != cluster_id:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": f"Cluster name confirmation mismatch (expected {cluster_id})"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": f"Cluster name confirmation mismatch (expected {cluster_id})",
+                },
+            }
+        ), 422
 
     log.warning(f"Force-recover quorum initiated: surviving={surviving_node_id} reason={reason}")
 
@@ -452,20 +494,31 @@ async def force_recover_quorum():
         snapshot_path = f"/tmp/etcd-snapshot-{uuid.uuid4().hex[:8]}.db"
         await asyncio.to_thread(
             lambda: __import__("subprocess").run(
-                ["etcdctl", "--endpoints", f"{etcd_host}:{etcd_port}",
-                 "snapshot", "save", snapshot_path],
-                check=True, capture_output=True
+                [
+                    "etcdctl",
+                    "--endpoints",
+                    f"{etcd_host}:{etcd_port}",
+                    "snapshot",
+                    "save",
+                    snapshot_path,
+                ],
+                check=True,
+                capture_output=True,
             )
         )
 
         # Restore to single-member cluster
         restored_dir = await _etcd_snapshot_restore(surviving_node_id, snapshot_path)
         if not restored_dir:
-            return jsonify({
-                "status": "error",
-                "error": {"code": "snapshot_restore_failed",
-                    "message": "Failed to restore etcd snapshot"},
-            }), 500
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "snapshot_restore_failed",
+                        "message": "Failed to restore etcd snapshot",
+                    },
+                }
+            ), 500
 
         # Emit audit event (high severity for break-glass). Regression:
         # gh-22. Off the event loop via run_db() instead of blocking the
@@ -485,6 +538,7 @@ async def force_recover_quorum():
         # Wait for cluster stabilization
         start = asyncio.get_event_loop().time()
         import aetcd  # deferred — module import shouldn't hard-require this
+
         async with aetcd.Client(host=etcd_host, port=etcd_port) as etcd_client:
             while asyncio.get_event_loop().time() - start < timeout_seconds:
                 try:
@@ -494,36 +548,42 @@ async def force_recover_quorum():
                     # the old `> 0` check. See gh-22.
                     if status.leader is not None:
                         log.info("etcd cluster recovered")
-                        return jsonify({
-                            "status": "success",
-                            "data": {
-                                "cluster_id": cluster_id,
-                                "surviving_node_id": surviving_node_id,
-                                "duration_seconds": asyncio.get_event_loop().time() - start,
-                            },
-                        }), 200
+                        return jsonify(
+                            {
+                                "status": "success",
+                                "data": {
+                                    "cluster_id": cluster_id,
+                                    "surviving_node_id": surviving_node_id,
+                                    "duration_seconds": asyncio.get_event_loop().time() - start,
+                                },
+                            }
+                        ), 200
                 except Exception:
                     pass
                 await asyncio.sleep(5)
 
-        return jsonify({
-            "status": "error",
-            "error": {"code": "timeout",
-                "message": f"Cluster failed to stabilize within {timeout_seconds}s"},
-        }), 504
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "timeout",
+                    "message": f"Cluster failed to stabilize within {timeout_seconds}s",
+                },
+            }
+        ), 504
 
     except Exception as e:
         log.error(f"Force-recover failed: {e}")
-        return jsonify({
-            "status": "error",
-            "error": {"code": "internal_error",
-                "message": str(e)},
-        }), 500
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "internal_error", "message": str(e)},
+            }
+        ), 500
 
 
 async def _update_endpoint_on_nodes(
-    new_endpoint: str,
-    node_ids: list[int]
+    new_endpoint: str, node_ids: list[int]
 ) -> dict[int, dict[str, Any]]:
     """Update controlPlaneEndpoint in /etc/kubernetes and kube-vip config on all nodes.
 
@@ -538,8 +598,9 @@ async def _update_endpoint_on_nodes(
         # file). Importing only when there is at least one node to update
         # means a cluster with zero primary nodes doesn't hard-fail on the
         # generated gRPC stub just to do nothing.
-        from app.grpc.gough import discovery_pb2, discovery_pb2_grpc
         import grpc
+
+        from app.grpc.gough import discovery_pb2, discovery_pb2_grpc
 
         start_time = asyncio.get_event_loop().time()
         node_result = {
@@ -598,9 +659,7 @@ async def _update_endpoint_on_nodes(
                 target=new_endpoint,
             )
 
-            resp = await asyncio.to_thread(
-                stub.ExecCommand, req, timeout=30.0
-            )
+            resp = await asyncio.to_thread(stub.ExecCommand, req, timeout=30.0)
 
             if resp.exit_code == 0:
                 node_result["success"] = True
@@ -611,16 +670,14 @@ async def _update_endpoint_on_nodes(
 
             await asyncio.to_thread(channel.close)
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             node_result["error"] = "RPC timeout (30s)"
             log.error(f"Timeout updating endpoint on node {node_id}")
         except Exception as e:
             node_result["error"] = str(e)
             log.error(f"Failed to update endpoint on node {node_id}: {e}")
 
-        node_result["duration_ms"] = int(
-            (asyncio.get_event_loop().time() - start_time) * 1000
-        )
+        node_result["duration_ms"] = int((asyncio.get_event_loop().time() - start_time) * 1000)
         results[node_id] = node_result
 
         # Emit per-node audit event. Regression: gh-22. AuditLogger.log()
@@ -674,8 +731,9 @@ async def _emit_gracious_arp(vip: str, node_ids: list[int]) -> dict[int, dict[st
 
     for node_id in node_ids:
         # Deferred — see the matching comment in _update_endpoint_on_nodes.
-        from app.grpc.gough import discovery_pb2, discovery_pb2_grpc
         import grpc
+
+        from app.grpc.gough import discovery_pb2, discovery_pb2_grpc
 
         start_time = asyncio.get_event_loop().time()
         node_result = {
@@ -731,9 +789,7 @@ async def _emit_gracious_arp(vip: str, node_ids: list[int]) -> dict[int, dict[st
                 target="",  # local execution
             )
 
-            resp = await asyncio.to_thread(
-                stub.ExecCommand, req, timeout=30.0
-            )
+            resp = await asyncio.to_thread(stub.ExecCommand, req, timeout=30.0)
 
             if resp.exit_code == 0:
                 node_result["success"] = True
@@ -744,16 +800,14 @@ async def _emit_gracious_arp(vip: str, node_ids: list[int]) -> dict[int, dict[st
 
             await asyncio.to_thread(channel.close)
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             node_result["error"] = "RPC timeout (30s)"
             log.error(f"Timeout emitting ARP on node {node_id}")
         except Exception as e:
             node_result["error"] = str(e)
             log.error(f"Failed to emit ARP on node {node_id}: {e}")
 
-        node_result["duration_ms"] = int(
-            (asyncio.get_event_loop().time() - start_time) * 1000
-        )
+        node_result["duration_ms"] = int((asyncio.get_event_loop().time() - start_time) * 1000)
         results[node_id] = node_result
 
         # Emit per-node audit event. Regression: gh-22. AuditLogger.log()
@@ -878,43 +932,36 @@ async def _advertise_bgp_route(
                 target=f"--vip {vip}/{prefix_len} --action {action}",
             )
 
-            resp = await asyncio.to_thread(
-                stub.ExecCommand, req, timeout=30.0
-            )
+            resp = await asyncio.to_thread(stub.ExecCommand, req, timeout=30.0)
 
             if resp.exit_code == 0:
                 node_result["success"] = True
                 log.info(f"BGP {action} for {vip}/{prefix_len} on node {node_id}")
             else:
-                node_result["error"] = (
-                    f"ExecCommand exit code {resp.exit_code}: {resp.output}"
-                )
+                node_result["error"] = f"ExecCommand exit code {resp.exit_code}: {resp.output}"
                 log.warning(f"BGP {action} failed on node {node_id}: {resp.output}")
 
             await asyncio.to_thread(channel.close)
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             node_result["error"] = "RPC timeout (30s)"
             log.error(f"Timeout running BGP {action} on node {node_id}")
         except Exception as e:
             node_result["error"] = str(e)
             log.error(f"Failed to run BGP {action} on node {node_id}: {e}")
 
-        node_result["duration_ms"] = int(
-            (asyncio.get_event_loop().time() - start_time) * 1000
-        )
+        node_result["duration_ms"] = int((asyncio.get_event_loop().time() - start_time) * 1000)
         results[node_id] = node_result
 
         if not node_result["success"]:
-            _metrics.anycast_bgp_announce_failure.labels(
-                node_id=str(node_id), action=action
-            ).inc()
+            _metrics.anycast_bgp_announce_failure.labels(node_id=str(node_id), action=action).inc()
 
         # Emit per-node audit event, mirroring _emit_arp_audit. Off the event
         # loop via run_db() for the same reason as every other audit emit in
         # this file (AuditLogger.log() is a synchronous db insert+commit).
         audit = current_app.extensions.get("audit")
         if audit and isinstance(audit, AuditLogger):
+
             def _emit_bgp_audit(
                 audit: Any = audit,
                 node_id: int = node_id,
@@ -965,42 +1012,52 @@ async def switch_frontend():
         target_mode = "kube-vip"
 
     if target_mode not in ("kube-vip", "external", "anycast"):
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "target_mode must be 'kube-vip', 'external', or 'anycast'"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": "target_mode must be 'kube-vip', 'external', or 'anycast'",
+                },
+            }
+        ), 422
 
     # anycast (BGP): M3 feature, default OFF until validated. A deployment
     # that has never configured POSTHOG_KEY (or hasn't flipped the flag)
     # sees this the same way app.api.clouds gates FLAG_MULTI_CLOUD -- 404
     # feature_disabled rather than advertising the capability exists.
     if target_mode == "anycast" and not await feature_enabled(FLAG_ANYCAST_FRONTEND):
-        return jsonify({
-            "status": "error",
-            "error": {
-                "code": "feature_disabled",
-                "message": "Anycast frontend is not enabled for this deployment",
-                "details": {"flag": FLAG_ANYCAST_FRONTEND},
-            },
-            "meta": {
-                "version": 1,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": request_id,
-            },
-        }), 404
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "feature_disabled",
+                    "message": "Anycast frontend is not enabled for this deployment",
+                    "details": {"flag": FLAG_ANYCAST_FRONTEND},
+                },
+                "meta": {
+                    "version": 1,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "request_id": request_id,
+                },
+            }
+        ), 404
 
     # anycast mode requires the VIP to advertise, same as external requires
     # its endpoint
     if target_mode == "anycast" and not new_endpoint:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": (
-                    "anycast mode requires new_endpoint parameter "
-                    "(the VIP to advertise via BGP)"
-                )},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": (
+                        "anycast mode requires new_endpoint parameter "
+                        "(the VIP to advertise via BGP)"
+                    ),
+                },
+            }
+        ), 422
 
     # Validate the VIP portion of new_endpoint parses as an IP before it
     # reaches the gRPC/BGP boundary -- unlike external/kube-vip, there is no
@@ -1013,22 +1070,29 @@ async def switch_frontend():
         try:
             ipaddress.ip_address(vip_candidate)
         except ValueError:
-            return jsonify({
-                "status": "error",
-                "error": {"code": "validation_failed",
-                    "message": (
-                        f"new_endpoint VIP '{vip_candidate}' is not a valid "
-                        "IPv4/IPv6 address"
-                    )},
-            }), 422
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "validation_failed",
+                        "message": (
+                            f"new_endpoint VIP '{vip_candidate}' is not a valid IPv4/IPv6 address"
+                        ),
+                    },
+                }
+            ), 422
 
     # external mode requires endpoint
     if target_mode == "external" and not new_endpoint:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "external mode requires new_endpoint parameter"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": "external mode requires new_endpoint parameter",
+                },
+            }
+        ), 422
 
     # Validate external endpoint reachability
     if target_mode == "external":
@@ -1040,20 +1104,22 @@ async def switch_frontend():
             )
             result.close()
         except Exception as e:
-            return jsonify({
-                "status": "error",
-                "error": {"code": "endpoint_unreachable",
-                    "message": f"Cannot reach {new_endpoint}: {e}"},
-            }), 400
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "endpoint_unreachable",
+                        "message": f"Cannot reach {new_endpoint}: {e}",
+                    },
+                }
+            ), 400
 
     # Update endpoint everywhere. Regression: gh-22. Off the event loop via
     # run_db() instead of blocking the request coroutine inline.
     db = get_db()
 
     def _fetch_primary_node_ids() -> list[int]:
-        return [
-            row.id for row in db(db.nodes.state == "primary").select(db.nodes.id)
-        ]
+        return [row.id for row in db(db.nodes.state == "primary").select(db.nodes.id)]
 
     try:
         node_ids = await run_db(_fetch_primary_node_ids)
@@ -1065,19 +1131,24 @@ async def switch_frontend():
         node_results = await _update_endpoint_on_nodes(new_endpoint or "", node_ids)
         failed = [nid for nid, r in node_results.items() if not r.get("success")]
         if failed:
-            return jsonify({
-                "status": "error",
-                "error": {"code": "update_failed",
-                    "message": "Failed to update endpoints on nodes",
-                    "details": {"failed_node_ids": failed}},
-            }), 500
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "update_failed",
+                        "message": "Failed to update endpoints on nodes",
+                        "details": {"failed_node_ids": failed},
+                    },
+                }
+            ), 500
     except Exception as e:
         log.error(f"Failed to update endpoints: {e}")
-        return jsonify({
-            "status": "error",
-            "error": {"code": "internal_error",
-                "message": str(e)},
-        }), 500
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "internal_error", "message": str(e)},
+            }
+        ), 500
 
     # Emit gratuitous ARP if kube-vip. Same primary-node set (`node_ids`,
     # state="primary") the endpoint update just ran against above --
@@ -1100,42 +1171,46 @@ async def switch_frontend():
         bgp_results = await _advertise_bgp_route(vip, node_ids, action="advertise")
         bgp_failed = [nid for nid, r in bgp_results.items() if not r.get("success")]
         if bgp_failed:
-            return jsonify({
-                "status": "error",
-                "error": {"code": "bgp_advertise_failed",
-                    "message": (
-                        "Failed to advertise BGP route for anycast VIP "
-                        "on one or more nodes"
-                    ),
-                    "details": {"failed_node_ids": bgp_failed}},
-            }), 500
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "bgp_advertise_failed",
+                        "message": (
+                            "Failed to advertise BGP route for anycast VIP on one or more nodes"
+                        ),
+                        "details": {"failed_node_ids": bgp_failed},
+                    },
+                }
+            ), 500
 
     # Emit audit event. Regression: gh-22. Off the event loop via run_db()
     # instead of blocking the request coroutine inline.
     audit = current_app.extensions.get("audit")
     if audit and isinstance(audit, AuditLogger):
-        await run_db(lambda: audit.log(
-            AuditEventType.SYSTEM_CONFIG_CHANGE,
-            f"Control plane frontend switched to {target_mode}",
-            resource_type="primary.frontend",
-            resource_id=cluster_id,
-            details={"target_mode": target_mode, "endpoint": new_endpoint},
-        ))
+        await run_db(
+            lambda: audit.log(
+                AuditEventType.SYSTEM_CONFIG_CHANGE,
+                f"Control plane frontend switched to {target_mode}",
+                resource_type="primary.frontend",
+                resource_id=cluster_id,
+                details={"target_mode": target_mode, "endpoint": new_endpoint},
+            )
+        )
 
-    return jsonify({
-        "status": "success",
-        "data": {
-            "cluster_id": cluster_id,
-            "target_mode": target_mode,
-            "endpoint": new_endpoint,
-        },
-    }), 200
+    return jsonify(
+        {
+            "status": "success",
+            "data": {
+                "cluster_id": cluster_id,
+                "target_mode": target_mode,
+                "endpoint": new_endpoint,
+            },
+        }
+    ), 200
 
 
-async def _issue_pki_ca(
-    validity_days: int,
-    vault_client: Any
-) -> Optional[dict[str, str]]:
+async def _issue_pki_ca(validity_days: int, vault_client: Any) -> dict[str, str] | None:
     """Issue intermediate CA from Vault PKI. Return {cert, key, ca_fingerprint}."""
     try:
         # Vault transit signing path (reused from ipxe.py:1494-1559)
@@ -1143,7 +1218,7 @@ async def _issue_pki_ca(
             lambda: vault_client.pki_write(
                 "pki/intermediate/generate/internal",
                 common_name="gough-ipxe-intermediate",
-                ttl=f"{validity_days}d"
+                ttl=f"{validity_days}d",
             )
         )
         return {
@@ -1171,9 +1246,7 @@ async def _publish_helper_artifact(new_ca_cert: str, tftp_root: str) -> bool:
                 __import__("os").open(path_new, __import__("os").O_RDONLY)
             )
         )
-        await asyncio.to_thread(
-            lambda: __import__("os").rename(path_new, path_final)
-        )
+        await asyncio.to_thread(lambda: __import__("os").rename(path_new, path_final))
         return True
     except Exception as e:
         log.error(f"Failed to publish helper artifact: {e}")
@@ -1219,26 +1292,32 @@ async def rotate_ipxe_ca():
     new_ca_validity_days = body.get("new_ca_validity_days", 365)
 
     if not reason:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "reason is required"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "validation_failed", "message": "reason is required"},
+            }
+        ), 422
 
     if not (1 <= new_ca_validity_days <= 3650):
-        return jsonify({
-            "status": "error",
-            "error": {"code": "validation_failed",
-                "message": "new_ca_validity_days must be 1..3650"},
-        }), 422
+        return jsonify(
+            {
+                "status": "error",
+                "error": {
+                    "code": "validation_failed",
+                    "message": "new_ca_validity_days must be 1..3650",
+                },
+            }
+        ), 422
 
     vault_client = current_app.config.get("vault_client")
     if not vault_client:
-        return jsonify({
-            "status": "error",
-            "error": {"code": "vault_unavailable",
-                "message": "Vault client not configured"},
-        }), 503
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "vault_unavailable", "message": "Vault client not configured"},
+            }
+        ), 503
 
     log.warning(f"iPXE CA rotation: reason={reason} days={new_ca_validity_days}")
 
@@ -1246,11 +1325,15 @@ async def rotate_ipxe_ca():
         # Issue new intermediate CA from Vault
         pki = await _issue_pki_ca(new_ca_validity_days, vault_client)
         if not pki:
-            return jsonify({
-                "status": "error",
-                "error": {"code": "pki_issue_failed",
-                    "message": "Failed to issue new CA from Vault"},
-            }), 500
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "pki_issue_failed",
+                        "message": "Failed to issue new CA from Vault",
+                    },
+                }
+            ), 500
 
         new_cert = pki["cert"]
         ca_fingerprint = pki["ca_fingerprint"]
@@ -1258,11 +1341,15 @@ async def rotate_ipxe_ca():
         # Update helper image (re-sign with new CA)
         tftp_root = current_app.config.get("TFTP_ROOT", "/var/lib/tftp")
         if not await _publish_helper_artifact(new_cert, tftp_root):
-            return jsonify({
-                "status": "error",
-                "error": {"code": "publish_failed",
-                    "message": "Failed to publish helper artifact"},
-            }), 500
+            return jsonify(
+                {
+                    "status": "error",
+                    "error": {
+                        "code": "publish_failed",
+                        "message": "Failed to publish helper artifact",
+                    },
+                }
+            ), 500
 
         # Update cloud-init bootstrap template (real impl updates DB).
         # Regression: gh-22. Off the event loop via run_db() instead of
@@ -1278,40 +1365,44 @@ async def rotate_ipxe_ca():
         # coroutine inline.
         audit = current_app.extensions.get("audit")
         if audit and isinstance(audit, AuditLogger):
-            await run_db(lambda: audit.log(
-                AuditEventType.SYSTEM_CONFIG_CHANGE,
-                f"iPXE CA rotated: new fingerprint {ca_fingerprint}",
-                resource_type="primary.ipxe_ca",
-                resource_id=cluster_id,
-                details={
-                    "reason": reason,
-                    "validity_days": new_ca_validity_days,
-                    "new_ca_fingerprint": ca_fingerprint,
-                },
-            ))
+            await run_db(
+                lambda: audit.log(
+                    AuditEventType.SYSTEM_CONFIG_CHANGE,
+                    f"iPXE CA rotated: new fingerprint {ca_fingerprint}",
+                    resource_type="primary.ipxe_ca",
+                    resource_id=cluster_id,
+                    details={
+                        "reason": reason,
+                        "validity_days": new_ca_validity_days,
+                        "new_ca_fingerprint": ca_fingerprint,
+                    },
+                )
+            )
 
         # Calculate validity end date
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         valid_until = now.replace(
-            day=now.day + new_ca_validity_days
-            if now.day + new_ca_validity_days <= 28 else 28
+            day=now.day + new_ca_validity_days if now.day + new_ca_validity_days <= 28 else 28
         )
 
-        return jsonify({
-            "status": "success",
-            "data": {
-                "cluster_id": cluster_id,
-                "new_ca_fingerprint": ca_fingerprint,
-                "valid_from": now.isoformat(),
-                "valid_until": valid_until.isoformat(),
-                "validity_days": new_ca_validity_days,
-            },
-        }), 200
+        return jsonify(
+            {
+                "status": "success",
+                "data": {
+                    "cluster_id": cluster_id,
+                    "new_ca_fingerprint": ca_fingerprint,
+                    "valid_from": now.isoformat(),
+                    "valid_until": valid_until.isoformat(),
+                    "validity_days": new_ca_validity_days,
+                },
+            }
+        ), 200
 
     except Exception as e:
         log.error(f"iPXE CA rotation failed: {e}")
-        return jsonify({
-            "status": "error",
-            "error": {"code": "internal_error",
-                "message": str(e)},
-        }), 500
+        return jsonify(
+            {
+                "status": "error",
+                "error": {"code": "internal_error", "message": str(e)},
+            }
+        ), 500

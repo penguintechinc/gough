@@ -11,7 +11,7 @@ Postgres, not just "doesn't crash".
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -19,8 +19,10 @@ import pytest
 pytestmark = pytest.mark.asyncio
 
 
-def _seed_node(db: Any, *, name: str, state: str = "ready", hardware_json: dict | None = None) -> int:
-    now = datetime.now(timezone.utc)
+def _seed_node(
+    db: Any, *, name: str, state: str = "ready", hardware_json: dict | None = None
+) -> int:
+    now = datetime.now(UTC)
     node_id = db.nodes.insert(
         tenant_id="acme",
         name=name,
@@ -34,7 +36,7 @@ def _seed_node(db: Any, *, name: str, state: str = "ready", hardware_json: dict 
 
 
 def _seed_migration_event(db: Any, *, result: str) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     db.migration_events.insert(
         id=str(uuid.uuid4()),
         result=result,

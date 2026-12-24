@@ -1,21 +1,19 @@
 """Extended coverage tests for app/clients/spire.py missed lines."""
 
 import json
-import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from app.clients.spire import (
     SpireClient,
     SpireError,
     SpireJoinTokenFailed,
-    SpireWorkloadApiUnavailable,
-    SpireSvidUnavailable,
+    SpireRegistrationEntry,
     SpireRegistrationFailed,
     SpireSvid,
-    SpireRegistrationEntry,
+    SpireSvidUnavailable,
+    SpireWorkloadApiUnavailable,
 )
 
 
@@ -104,7 +102,7 @@ class TestSpireClientFetchX509Svid:
         mock_svid.spiffe_id = "spiffe://example.com/service"
         mock_svid.cert.public_bytes_pem.return_value = "-----BEGIN CERTIFICATE-----"
         mock_svid.private_key.private_bytes_pem.return_value = "-----BEGIN PRIVATE KEY-----"
-        mock_svid.cert.expires_at = datetime(2025, 12, 31, tzinfo=timezone.utc)
+        mock_svid.cert.expires_at = datetime(2025, 12, 31, tzinfo=UTC)
         mock_context.svid_list = [mock_svid]
         mock_client.fetch_x509_context.return_value = mock_context
 
@@ -310,16 +308,18 @@ class TestSpireClientListRegistrations:
         """list_registrations returns list of entries."""
         mock_result = MagicMock()
         mock_result.returncode = 0
-        mock_result.stdout = json.dumps({
-            "entries": [
-                {
-                    "spiffeID": "spiffe://example.com/service1",
-                    "parentID": "spiffe://example.com/agent",
-                    "selectors": [{"type": "unix", "value": "user:app"}],
-                    "ttl": 3600,
-                }
-            ]
-        })
+        mock_result.stdout = json.dumps(
+            {
+                "entries": [
+                    {
+                        "spiffeID": "spiffe://example.com/service1",
+                        "parentID": "spiffe://example.com/agent",
+                        "selectors": [{"type": "unix", "value": "user:app"}],
+                        "ttl": 3600,
+                    }
+                ]
+            }
+        )
 
         client = SpireClient()
         with patch("subprocess.run", return_value=mock_result):
@@ -400,7 +400,9 @@ class TestSpireClientWaitForWorkloadApi:
         """wait_for_workload_api raises after timeout."""
         client = SpireClient()
 
-        with patch.object(client, "fetch_x509_svid", side_effect=SpireWorkloadApiUnavailable("Not ready")):
+        with patch.object(
+            client, "fetch_x509_svid", side_effect=SpireWorkloadApiUnavailable("Not ready")
+        ):
             with patch("time.sleep"):  # Fast-path sleep
                 with pytest.raises(SpireWorkloadApiUnavailable, match="not ready after"):
                     client.wait_for_workload_api(timeout=1)
@@ -433,7 +435,7 @@ class TestSpireDataClasses:
             spiffe_id="spiffe://example.com/service",
             cert_pem="-----BEGIN CERTIFICATE-----",
             key_pem="-----BEGIN PRIVATE KEY-----",
-            expires_at=datetime(2025, 12, 31, tzinfo=timezone.utc),
+            expires_at=datetime(2025, 12, 31, tzinfo=UTC),
         )
         assert svid.spiffe_id == "spiffe://example.com/service"
 

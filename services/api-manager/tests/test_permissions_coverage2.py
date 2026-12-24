@@ -4,14 +4,12 @@ Tests for decorator branches, async result handling, and edge cases in
 require_team_permission and require_resource_permission decorators.
 """
 
-import pytest
-from unittest.mock import Mock, MagicMock, patch, AsyncMock
-from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
+import pytest
 from app.permissions import (
-    check_team_access,
     check_resource_permission,
-    TEAM_ROLES,
+    check_team_access,
 )
 
 

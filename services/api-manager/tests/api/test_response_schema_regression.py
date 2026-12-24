@@ -25,13 +25,11 @@ clouds.py test's own rationale.
 from __future__ import annotations
 
 import importlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from quart import Quart, g
-
 from app.api._dto import (
     ELDER_CONFIG_PUBLIC_FIELDS,
     STORAGE_CONFIG_PUBLIC_FIELDS,
@@ -39,6 +37,7 @@ from app.api._dto import (
     serialize_elder_config,
     serialize_storage_config,
 )
+from quart import Quart, g
 
 
 def _passthrough(*dargs, **dkwargs):
@@ -98,8 +97,8 @@ class TestSerializeStorageConfig:
             "is_active": True,
             "use_ssl": True,
             "config_data": '{"aws_access_key_id": "AKIAIOSFODNN7EXAMPLE"}',
-            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
-            "updated_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
+            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
+            "updated_at": datetime(2026, 1, 2, tzinfo=UTC),
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)
@@ -138,8 +137,8 @@ class TestSerializeElderConfig:
             "is_active": True,
             "last_sync_at": None,
             "last_error": None,
-            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
-            "updated_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
+            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
+            "updated_at": datetime(2026, 1, 2, tzinfo=UTC),
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)
@@ -180,8 +179,8 @@ def _make_storage_config_row(**kwargs):
         "is_active": True,
         "use_ssl": True,
         "config_data": '{"aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}',
-        "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
-        "updated_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
+        "created_at": datetime(2026, 1, 1, tzinfo=UTC),
+        "updated_at": datetime(2026, 1, 2, tzinfo=UTC),
     }
     defaults.update(kwargs)
     return SimpleNamespace(**defaults)
@@ -201,9 +200,9 @@ def _make_storage_db(config_row=None):
 
 @pytest.fixture()
 def storage_app():
-    with patch("app.auth.require_auth", _passthrough), \
-         patch("app.auth.require_role", _passthrough):
+    with patch("app.auth.require_auth", _passthrough), patch("app.auth.require_role", _passthrough):
         import app.api.storage as _storage_mod
+
         importlib.reload(_storage_mod)
         from app.api.storage import storage_bp
 
@@ -213,6 +212,7 @@ def storage_app():
     @qapp.before_request
     async def _set_request_user():
         from quart import request as _req
+
         _req.user = SimpleNamespace(id=1, email="admin@example.com")
 
     yield qapp
@@ -341,8 +341,8 @@ class TestElderConfigNeverLeaksApiKey:
             max_retries=3,
             is_active=True,
             last_sync_at=None,
-            created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            updated_at=datetime(2026, 1, 1, tzinfo=UTC),
         )
         db = _make_elder_db(existing_row=None, created_or_updated_row=created_row)
         with patch("app.api.ipxe.get_db", return_value=db):
@@ -371,8 +371,8 @@ class TestElderConfigNeverLeaksApiKey:
             max_retries=5,
             is_active=True,
             last_sync_at=None,
-            created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            updated_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            updated_at=datetime(2026, 1, 2, tzinfo=UTC),
         )
         db = _make_elder_db(existing_row=existing_row, created_or_updated_row=updated_row)
         with patch("app.api.ipxe.get_db", return_value=db):
@@ -401,8 +401,8 @@ class TestElderConfigNeverLeaksApiKey:
             max_retries=3,
             is_active=True,
             last_sync_at=None,
-            created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            updated_at=datetime(2026, 1, 1, tzinfo=UTC),
             last_error="internal diagnostic detail",
         )
         db = _make_elder_db(existing_row=None, created_or_updated_row=created_row)

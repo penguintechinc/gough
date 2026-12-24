@@ -10,20 +10,16 @@ Tests use a mock command factory to avoid pyghmi's real network IO.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, Optional
-from unittest.mock import MagicMock, patch
+from typing import Any
 
 import pytest
-
 from app.clients import ipmi as ipmi_mod
 from app.clients.ipmi import (
+    REQUIRED_CIPHER_SUITE,
     BMCAuthFailure,
     BMCDefaultCredentialsDetected,
-    BMCError,
     BMCOperationFailed,
     BMCUnreachable,
-    DEFAULT_TIMEOUT_SEC,
-    REQUIRED_CIPHER_SUITE,
     IpmiClient,
     IpmiInsecureCipherRefused,
     SelEntry,
@@ -32,7 +28,6 @@ from app.clients.ipmi import (
     _parse_endpoint,
     _stringify,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fakes
@@ -83,7 +78,7 @@ class _FakePyghmiCommand:
     def __init__(
         self,
         cipher_suite: int = REQUIRED_CIPHER_SUITE,
-        fail_reason: Optional[str] = None,
+        fail_reason: str | None = None,
     ) -> None:
         self.cipher_suite = cipher_suite
         self.fail_reason = fail_reason
@@ -190,9 +185,7 @@ def test_ipmi_client_endpoint_forms(vault: _FakeVault, node_bmc: _FakeNodeBmc) -
         assert client._port == expected_port
 
 
-def test_ipmi_client_init_cipher_suite_enforced(
-    vault: _FakeVault, node_bmc: _FakeNodeBmc
-) -> None:
+def test_ipmi_client_init_cipher_suite_enforced(vault: _FakeVault, node_bmc: _FakeNodeBmc) -> None:
     """Constructor refuses cipher suite 0 unconditionally."""
     with pytest.raises(IpmiInsecureCipherRefused) as exc_info:
         IpmiClient(
@@ -571,9 +564,7 @@ def test_ipmi_cipher_suite_0_at_negotiation_raises(
     """pyghmi exception mentioning cipher 0 is mapped to IpmiInsecureCipherRefused."""
 
     def factory(**kwargs: Any) -> _FakePyghmiCommand:
-        raise ipmi_mod._PyghmiIpmiException(
-            "No compatible cipher suites (session expects 0)"
-        )
+        raise ipmi_mod._PyghmiIpmiException("No compatible cipher suites (session expects 0)")
 
     client = IpmiClient(
         endpoint="ipmi://bmc.test",

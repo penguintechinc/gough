@@ -17,13 +17,11 @@ import importlib
 import json
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Fixtures (copied from test_nodes.py for self-contained test runs)
@@ -133,7 +131,7 @@ def dal(tmp_path, monkeypatch):
 @pytest.fixture()
 def seed_node(dal):
     """Insert a node for tenant 'acme'."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_id = int(
         dal.nodes.insert(
             tenant_id="acme",
@@ -263,7 +261,7 @@ class TestCurrentTenantId:
     @pytest.mark.asyncio
     async def test_current_tenant_id_fallback_to_jwt(self, no_tenant_app, dal):
         """Fallback to JWT payload when g.tenant_context is missing."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="fallback-tenant",
@@ -303,7 +301,7 @@ class TestCurrentTenantId:
         async def _inject():
             g.current_user = {"id": 1}  # No _jwt_payload
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="__default__",
@@ -411,7 +409,7 @@ class TestActorSub:
         async def _inject():
             g.current_user = {"id": 42, "_jwt_payload": {}}
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="__default__",
@@ -476,11 +474,9 @@ class TestHasScope:
                     "scope": ["gough.nodes.read"],  # List format
                 },
             }
-            g.tenant_context = SimpleNamespace(
-                tenant_id="__default__", cross_tenant=False
-            )
+            g.tenant_context = SimpleNamespace(tenant_id="__default__", cross_tenant=False)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="__default__",
@@ -508,7 +504,7 @@ class TestNatsPublishSafe:
     @pytest.mark.asyncio
     async def test_nats_publish_safe_client_none(self, nodes_app, dal):
         """Gracefully skip when NATS client is None."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="acme",
@@ -531,7 +527,7 @@ class TestNatsPublishSafe:
     @pytest.mark.asyncio
     async def test_nats_publish_safe_exception(self, nodes_app, dal, monkeypatch):
         """Gracefully handle NATS publish exception."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="acme",
@@ -606,7 +602,7 @@ class TestAuditLog:
             }
             g.tenant_context = SimpleNamespace(tenant_id="acme", cross_tenant=False)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         node_id = int(
             dal.nodes.insert(
                 tenant_id="acme",
@@ -737,7 +733,7 @@ class TestCrossTenantIsolation:
     @pytest.mark.asyncio
     async def test_node_from_different_tenant_not_accessible(self, nodes_app, dal):
         """Node from another tenant returns 404."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         other_node_id = int(
             dal.nodes.insert(
                 tenant_id="other-tenant",
@@ -779,7 +775,7 @@ class TestCursorPagination:
     @pytest.mark.asyncio
     async def test_pagination_with_page_size(self, nodes_app, dal):
         """Cursor pagination respects page_size."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i in range(5):
             dal.nodes.insert(
                 tenant_id="acme",
@@ -939,16 +935,18 @@ class TestBootstrapNonceStore:
     async def test_discover_with_no_redis_uses_db_fallback(self, nodes_app):
         """Discovery works with DB fallback when Redis unavailable."""
         from unittest.mock import patch as mpatch
-        from app.security.credentials import InvalidCredentialError
 
         # Mock the bootstrap token validator to succeed
         mock_principal = MagicMock()
         mock_principal.sub = "bootstrap:test:mac"
 
-        with mpatch(
-            "app.security.credentials.validate_one_time_bootstrap_token",
-            return_value=mock_principal,
-        ), mpatch("app.clients.spire.SpireClient.register_workload", return_value="token-123"):
+        with (
+            mpatch(
+                "app.security.credentials.validate_one_time_bootstrap_token",
+                return_value=mock_principal,
+            ),
+            mpatch("app.clients.spire.SpireClient.register_workload", return_value="token-123"),
+        ):
             async with nodes_app.test_client() as client:
                 resp = await client.post(
                     "/api/v1/nodes/discover",

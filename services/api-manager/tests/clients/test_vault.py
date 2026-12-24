@@ -1,15 +1,12 @@
 """Tests for Vault client."""
 
 import base64
-import os
 from unittest.mock import MagicMock, patch
 
 import hvac
 import pytest
-
 from app.clients.vault import (
     VaultClient,
-    VaultError,
     VaultKvReadResponse,
     VaultKvWriteRequest,
     VaultPermissionDenied,
@@ -324,7 +321,9 @@ class TestVaultClientSecurityLogging:
     """Test that sensitive data is not logged."""
 
     @patch("app.clients.vault.hvac.Client")
-    def test_no_token_logging(self, mock_hvac_class: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+    def test_no_token_logging(
+        self, mock_hvac_class: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """Vault operations do not log token values."""
         mock_client = MagicMock()
         mock_hvac_class.return_value = mock_client

@@ -35,9 +35,9 @@ def shell_app(mock_db, monkeypatch):
     monkeypatch.setattr(models_mod, "get_db", lambda: mock_db)
 
     # Stub auth decorators
+    import app.audit as audit_mod
     import app.middleware as mw_mod
     import app.security.scope_enforcement as scope_mod
-    import app.audit as audit_mod
 
     monkeypatch.setattr(mw_mod, "auth_required", _passthrough_decorator)
     monkeypatch.setattr(scope_mod, "require_scopes", _passthrough_decorator)
@@ -88,9 +88,7 @@ class TestCreateSession:
         app, shell_mod, mock_db = shell_app
 
         # Patch check_shell_access to allow access
-        with patch.object(
-            shell_mod, "check_shell_access", return_value=(True, None)
-        ):
+        with patch.object(shell_mod, "check_shell_access", return_value=(True, None)):
             # Mock access_agents query
             fake_agent = MagicMock()
             fake_agent.id = 1
@@ -188,9 +186,7 @@ class TestCreateSession:
         mock_db.return_value.select.return_value = [fake_role]
 
         # Patch check_shell_access to return False
-        with patch.object(
-            shell_mod, "check_shell_access", return_value=(False, "Access denied")
-        ):
+        with patch.object(shell_mod, "check_shell_access", return_value=(False, "Access denied")):
             client = app.test_client()
             response = await client.post(
                 "/api/v1/shell/sessions",
@@ -218,9 +214,7 @@ class TestCreateSession:
         mock_db.return_value.select.return_value = [fake_role]
 
         # Patch check_shell_access to allow access
-        with patch.object(
-            shell_mod, "check_shell_access", return_value=(True, None)
-        ):
+        with patch.object(shell_mod, "check_shell_access", return_value=(True, None)):
             # Setup mock db to return no agent
             def _db_call(*args, **kwargs):
                 q = MagicMock()

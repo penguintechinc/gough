@@ -18,15 +18,10 @@ All tests use real Pydantic models and validation logic per testing-python.md.
 
 from __future__ import annotations
 
-import pytest
-
 from app.workers.plan_compiler import (
-    PlanValidationError,
-    _render_cni_install,
     _render_control_plane_frontend,
     _validate_frontend_params,
 )
-
 
 # ---------------------------------------------------------------------------
 # Test: mode=none, bootstrap
@@ -76,7 +71,9 @@ def test_mode_kube_vip_bootstrap() -> None:
     )
 
     assert len(errors) == 0, f"Expected no errors, got {errors}"
-    assert len(write_files) == 4, "Should render kube-vip manifest + cilium-values.yaml + CiliumLoadBalancerIPPool + watchdog CronJob"
+    assert len(write_files) == 4, (
+        "Should render kube-vip manifest + cilium-values.yaml + CiliumLoadBalancerIPPool + watchdog CronJob"
+    )
 
     # Check kube-vip manifest
     kube_vip_file = next((wf for wf in write_files if "kube-vip" in wf["path"]), None)
@@ -90,8 +87,9 @@ def test_mode_kube_vip_bootstrap() -> None:
     assert cilium_file is not None
     assert "kubeProxyReplacement: true" in cilium_file["content"]
 
-    assert any("kubeadm init" in cmd and "--control-plane-endpoint" in cmd for cmd in runcmds), \
+    assert any("kubeadm init" in cmd and "--control-plane-endpoint" in cmd for cmd in runcmds), (
         "Should run kubeadm init with controlPlaneEndpoint"
+    )
 
     assert len(joiner_secrets) == 2, "Should emit control_plane_endpoint + certificate_key"
     secret_extractors = {s.get("extractor_name") for s in joiner_secrets}
@@ -144,14 +142,17 @@ def test_mode_kube_vip_join() -> None:
     )
 
     assert len(errors) == 0, f"Expected no errors, got {errors}"
-    assert len(write_files) == 1, "Join should render kube-vip manifest only (no CNI install on join)"
+    assert len(write_files) == 1, (
+        "Join should render kube-vip manifest only (no CNI install on join)"
+    )
 
     kube_vip_file = next((wf for wf in write_files if "kube-vip" in wf["path"]), None)
     assert kube_vip_file is not None
     assert kube_vip_file["path"] == "/etc/kubernetes/manifests/kube-vip.yaml"
 
-    assert any("kubeadm join" in cmd and "--control-plane" in cmd for cmd in runcmds), \
+    assert any("kubeadm join" in cmd and "--control-plane" in cmd for cmd in runcmds), (
         "Should run kubeadm join --control-plane"
+    )
     assert len(joiner_secrets) == 0, "Join should not emit new joiner secrets"
 
 
@@ -177,14 +178,17 @@ def test_mode_external_bootstrap() -> None:
     )
 
     assert len(errors) == 0, f"Expected no errors, got {errors}"
-    assert len(write_files) == 3, "mode=external should write cilium-values.yaml + CiliumLoadBalancerIPPool + watchdog CronJob"
+    assert len(write_files) == 3, (
+        "mode=external should write cilium-values.yaml + CiliumLoadBalancerIPPool + watchdog CronJob"
+    )
 
     cilium_file = next((wf for wf in write_files if "cilium-values" in wf["path"]), None)
     assert cilium_file is not None
     assert "kubeProxyReplacement: true" in cilium_file["content"]
 
-    assert any("kubeadm init" in cmd and "--control-plane-endpoint" in cmd for cmd in runcmds), \
+    assert any("kubeadm init" in cmd and "--control-plane-endpoint" in cmd for cmd in runcmds), (
         "Should run kubeadm init with external endpoint"
+    )
 
     assert len(joiner_secrets) == 2, "Should emit control_plane_endpoint + certificate_key"
 
@@ -235,8 +239,9 @@ def test_mode_external_join() -> None:
     assert len(errors) == 0, f"Expected no errors, got {errors}"
     assert len(write_files) == 0, "mode=external should not render manifest"
 
-    assert any("kubeadm join" in cmd and "--control-plane" in cmd for cmd in runcmds), \
+    assert any("kubeadm join" in cmd and "--control-plane" in cmd for cmd in runcmds), (
         "Should run kubeadm join --control-plane"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -383,7 +388,9 @@ def test_join_missing_secrets() -> None:
     )
 
     assert len(errors) > 0, "Should have validation error for incomplete secrets"
-    assert any("kubeadm_ca_hash" in e.message or "kubeadm_certificate_key" in e.message for e in errors)
+    assert any(
+        "kubeadm_ca_hash" in e.message or "kubeadm_certificate_key" in e.message for e in errors
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -411,7 +418,9 @@ def test_3node_ha_kube_vip_scenario() -> None:
     )
 
     assert len(errors_1) == 0, f"Bootstrap should succeed, got {errors_1}"
-    assert len(write_files_1) == 4, "Bootstrap should render kube-vip manifest + cilium-values.yaml + CiliumLoadBalancerIPPool + watchdog CronJob"
+    assert len(write_files_1) == 4, (
+        "Bootstrap should render kube-vip manifest + cilium-values.yaml + CiliumLoadBalancerIPPool + watchdog CronJob"
+    )
 
     # Check kube-vip manifest
     kube_vip_file = next((wf for wf in write_files_1 if "kube-vip" in wf["path"]), None)
@@ -455,13 +464,17 @@ def test_3node_ha_kube_vip_scenario() -> None:
     )
 
     assert len(errors_2) == 0, f"Join node 2 should succeed, got {errors_2}"
-    assert len(write_files_2) == 1, "Join should render kube-vip manifest only (no CNI install on join)"
+    assert len(write_files_2) == 1, (
+        "Join should render kube-vip manifest only (no CNI install on join)"
+    )
 
     # Extract kube-vip files to compare
     bootstrap_manifest = next((wf for wf in write_files_1 if "kube-vip" in wf["path"]), None)
     join2_manifest = next((wf for wf in write_files_2 if "kube-vip" in wf["path"]), None)
     assert bootstrap_manifest is not None and join2_manifest is not None
-    assert bootstrap_manifest["content"] == join2_manifest["content"], "Manifests should be identical"
+    assert bootstrap_manifest["content"] == join2_manifest["content"], (
+        "Manifests should be identical"
+    )
     assert any("kubeadm join" in cmd for cmd in runcmds_2), "Join should run join command"
 
     # Node 3: Also joins with same secrets
@@ -478,7 +491,9 @@ def test_3node_ha_kube_vip_scenario() -> None:
 
     join3_manifest = next((wf for wf in write_files_3 if "kube-vip" in wf["path"]), None)
     assert join3_manifest is not None
-    assert bootstrap_manifest["content"] == join3_manifest["content"], "All manifests should be identical"
+    assert bootstrap_manifest["content"] == join3_manifest["content"], (
+        "All manifests should be identical"
+    )
 
     # Check VIP IP appears in manifests (port is in endpoint string, but manifest only stores IP)
     vip_ip = endpoint.split(":")[0]
@@ -517,26 +532,31 @@ def test_kube_vip_bootstrap_installs_cilium() -> None:
     assert "10.2.0.10" in values_files[0]["content"]  # templated VIP
 
     # Check critical CRD pre-apply (dal2-beta deadlock prevention)
-    assert any("ciliumenvoyconfigs.yaml" in cmd for cmd in runcmds), \
+    assert any("ciliumenvoyconfigs.yaml" in cmd for cmd in runcmds), (
         "Should pre-apply ciliumenvoyconfigs CRD"
-    assert any("ciliumclusterwideenvoyconfigs.yaml" in cmd for cmd in runcmds), \
+    )
+    assert any("ciliumclusterwideenvoyconfigs.yaml" in cmd for cmd in runcmds), (
         "Should pre-apply ciliumclusterwideenvoyconfigs CRD (dal2-beta fix)"
+    )
 
     # Check helm install
-    assert any("helm install cilium" in cmd for cmd in runcmds), \
-        "Should install Cilium via helm"
-    assert any("--version 1.19.1" in cmd for cmd in runcmds), \
+    assert any("helm install cilium" in cmd for cmd in runcmds), "Should install Cilium via helm"
+    assert any("--version 1.19.1" in cmd for cmd in runcmds), (
         "Should pin Cilium chart version to 1.19.1"
+    )
 
     # Check readiness waits
-    assert any("cilium-operator" in cmd and "wait" in cmd for cmd in runcmds), \
+    assert any("cilium-operator" in cmd and "wait" in cmd for cmd in runcmds), (
         "Should wait for Cilium Operator Ready"
-    assert any("rollout status" in cmd and "cilium" in cmd for cmd in runcmds), \
+    )
+    assert any("rollout status" in cmd and "cilium" in cmd for cmd in runcmds), (
         "Should wait for Cilium DaemonSet rollout"
+    )
 
     # Check final CRD verification
-    assert any("ciliumenvoyconfigs.cilium.io" in cmd and "kubectl get crd" in cmd for cmd in runcmds), \
-        "Should verify ciliumenvoyconfigs CRD present"
+    assert any(
+        "ciliumenvoyconfigs.cilium.io" in cmd and "kubectl get crd" in cmd for cmd in runcmds
+    ), "Should verify ciliumenvoyconfigs CRD present"
 
 
 def test_kube_vip_bootstrap_skips_kube_proxy() -> None:
@@ -557,10 +577,12 @@ def test_kube_vip_bootstrap_skips_kube_proxy() -> None:
     assert len(errors) == 0
 
     init_cmd = next((cmd for cmd in runcmds if "kubeadm init" in cmd), "")
-    assert "--skip-phases=addon/kube-proxy" in init_cmd, \
+    assert "--skip-phases=addon/kube-proxy" in init_cmd, (
         "kubeadm init should skip kube-proxy addon (Cilium replaces it)"
-    assert "--skip-phases=addon/coredns" in init_cmd, \
+    )
+    assert "--skip-phases=addon/coredns" in init_cmd, (
         "kubeadm init should skip coredns (install after CNI ready)"
+    )
 
 
 def test_kube_vip_join_waits_for_local_cilium() -> None:
@@ -587,8 +609,9 @@ def test_kube_vip_join_waits_for_local_cilium() -> None:
 
     cilium_wait_cmds = [cmd for cmd in runcmds if "cilium" in cmd and "wait" in cmd]
     assert len(cilium_wait_cmds) > 0, "Join should wait for local cilium pod"
-    assert any("hostname" in cmd for cmd in cilium_wait_cmds), \
+    assert any("hostname" in cmd for cmd in cilium_wait_cmds), (
         "Join should wait for cilium pod on this specific node (hostname filter)"
+    )
 
 
 def test_external_bootstrap_installs_cilium() -> None:
@@ -608,10 +631,12 @@ def test_external_bootstrap_installs_cilium() -> None:
     )
 
     assert len(errors) == 0
-    assert any("helm install cilium" in cmd for cmd in runcmds), \
+    assert any("helm install cilium" in cmd for cmd in runcmds), (
         "External mode should also install Cilium"
-    assert any("ciliumenvoyconfigs.yaml" in cmd for cmd in runcmds), \
+    )
+    assert any("ciliumenvoyconfigs.yaml" in cmd for cmd in runcmds), (
         "External mode should pre-apply Cilium CRDs"
+    )
 
 
 def test_cni_none_skips_cilium() -> None:
@@ -630,10 +655,12 @@ def test_cni_none_skips_cilium() -> None:
 
     assert len(errors) == 0
     # No Cilium commands
-    assert not any("helm install cilium" in cmd for cmd in runcmds), \
+    assert not any("helm install cilium" in cmd for cmd in runcmds), (
         "mode=none (cni=none) should not install Cilium"
-    assert not any("kubectl apply" in cmd and "cilium" in cmd.lower() for cmd in runcmds), \
+    )
+    assert not any("kubectl apply" in cmd and "cilium" in cmd.lower() for cmd in runcmds), (
         "mode=none (cni=none) should not apply Cilium CRDs"
+    )
 
 
 def test_cni_unknown_value_rejected() -> None:
@@ -652,8 +679,9 @@ def test_cni_unknown_value_rejected() -> None:
     )
 
     assert len(errors) > 0, "Should have validation error for unsupported CNI"
-    assert any("flannel" in e.message and "Unsupported CNI" in e.message for e in errors), \
+    assert any("flannel" in e.message and "Unsupported CNI" in e.message for e in errors), (
         "Error message should mention 'flannel' and 'Unsupported CNI'"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -701,7 +729,9 @@ def test_cilium_install_includes_lb_ipam() -> None:
     cilium_file = next((wf for wf in write_files if "cilium-values" in wf["path"]), None)
     assert cilium_file is not None
     content = cilium_file["content"]
-    assert "l2announcements:" in content and "enabled: true" in content, "L2 announcements must be enabled"
+    assert "l2announcements:" in content and "enabled: true" in content, (
+        "L2 announcements must be enabled"
+    )
     assert "externalIPs:" in content, "externalIPs must be present"
     assert "loadBalancer:" in content and "maglev" in content, "LoadBalancer must use maglev"
 
@@ -737,7 +767,9 @@ def test_cilium_install_applies_gateway_api_crds_before_cilium_crds() -> None:
 
     assert gw_api_idx is not None, "Gateway API CRD apply must be present"
     assert cilium_crd_idx is not None, "Cilium CRD apply must be present"
-    assert gw_api_idx < cilium_crd_idx, f"Gateway API (idx={gw_api_idx}) must come before Cilium CRDs (idx={cilium_crd_idx})"
+    assert gw_api_idx < cilium_crd_idx, (
+        f"Gateway API (idx={gw_api_idx}) must come before Cilium CRDs (idx={cilium_crd_idx})"
+    )
 
 
 def test_tlsroute_v1alpha2_check_present() -> None:

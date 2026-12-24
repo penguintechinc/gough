@@ -200,6 +200,4 @@ def install_rls_events(engine: Engine) -> None:
             # listener re-applies the correct value (or fails closed) the
             # next time this connection (or its replacement) is checked
             # out, so there is no window where a stale tenant leaks.
-            logger.warning(
-                "Failed to reset app.current_tenant GUC at pool checkin", exc_info=True
-            )
+            logger.warning("Failed to reset app.current_tenant GUC at pool checkin", exc_info=True)

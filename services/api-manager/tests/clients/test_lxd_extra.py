@@ -9,15 +9,12 @@ from __future__ import annotations
 
 import base64
 import json
-import os
-from datetime import datetime, timezone
-from typing import Iterator
-from unittest.mock import MagicMock, patch
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
 import pytest
 import requests_mock as rm_module
-
-from app.clients import lxd_extra
 from app.clients.lxd_extra import (
     ClusterMember,
     ClusterStatus,
@@ -36,7 +33,6 @@ from app.clients.lxd_extra import (
     set_trust_password,
 )
 from app.clients.vault import VaultError, VaultKvReadResponse
-
 
 CLUSTER_ID = "test-cluster"
 API_URL = "https://localhost:8443"
@@ -107,7 +103,7 @@ class TestMintJoinToken:
         decoded = json.loads(base64.b64decode(token.token).decode())
         assert decoded["secret"] == "supersecret"
         assert decoded["server_name"] == "node-2"
-        assert token.expires_at > datetime.now(timezone.utc)
+        assert token.expires_at > datetime.now(UTC)
 
     def test_invalid_cluster_id(self, fake_vault: MagicMock) -> None:
         with pytest.raises(LXDConfigError):
@@ -158,17 +154,13 @@ class TestMintJoinToken:
         with pytest.raises(LXDConfigError):
             mint_join_token(CLUSTER_ID, vault=bad_vault)
 
-    def test_missing_cert_in_vault(
-        self, requests_mock_fixture: rm_module.Mocker
-    ) -> None:
+    def test_missing_cert_in_vault(self, requests_mock_fixture: rm_module.Mocker) -> None:
         empty_vault = MagicMock()
         empty_vault.kv_read.return_value = VaultKvReadResponse(data={})
         with pytest.raises(LXDConfigError):
             mint_join_token(CLUSTER_ID, vault=empty_vault)
 
-    def test_no_vault_token_configured(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_no_vault_token_configured(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("VAULT_TOKEN", raising=False)
         with pytest.raises(LXDConfigError):
             mint_join_token(CLUSTER_ID)
@@ -352,9 +344,7 @@ class TestLiveMigrate:
         with pytest.raises(LXDMigrationError):
             live_migrate("web1", "n2", cluster_id=CLUSTER_ID, vault=fake_vault)
 
-    def test_timeout(
-        self, requests_mock_fixture: rm_module.Mocker, fake_vault: MagicMock
-    ) -> None:
+    def test_timeout(self, requests_mock_fixture: rm_module.Mocker, fake_vault: MagicMock) -> None:
         op_url = "/1.0/operations/migrate-3"
         requests_mock_fixture.post(
             f"{API_URL}/1.0/instances/web1",
@@ -440,9 +430,7 @@ class TestRotateTrustPassword:
         assert "cluster-trust-password" in path_arg
         assert data_arg["password"] == new_pw
 
-    def test_vault_write_failure(
-        self, requests_mock_fixture: rm_module.Mocker
-    ) -> None:
+    def test_vault_write_failure(self, requests_mock_fixture: rm_module.Mocker) -> None:
         bad_vault = MagicMock()
         bad_vault.kv_read.return_value = VaultKvReadResponse(
             data={"certificate": "PEM"}, metadata={}
@@ -451,7 +439,9 @@ class TestRotateTrustPassword:
         with pytest.raises(LXDConfigError):
             rotate_trust_password(cluster_id=CLUSTER_ID, vault=bad_vault)
 
-    def test_missing_cluster_id(self, monkeypatch: pytest.MonkeyPatch, fake_vault: MagicMock) -> None:
+    def test_missing_cluster_id(
+        self, monkeypatch: pytest.MonkeyPatch, fake_vault: MagicMock
+    ) -> None:
         monkeypatch.delenv("LXD_CLUSTER_ID", raising=False)
         with pytest.raises(LXDConfigError):
             rotate_trust_password(vault=fake_vault)
@@ -461,9 +451,7 @@ class TestRotateTrustPassword:
 
 
 class TestGetClusterStatus:
-    def test_healthy(
-        self, requests_mock_fixture: rm_module.Mocker, fake_vault: MagicMock
-    ) -> None:
+    def test_healthy(self, requests_mock_fixture: rm_module.Mocker, fake_vault: MagicMock) -> None:
         requests_mock_fixture.get(
             f"{API_URL}/1.0/cluster/members?recursion=2",
             json={

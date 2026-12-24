@@ -41,7 +41,7 @@ class OIDCSettings:
     in_memory: bool
 
     @classmethod
-    def from_config(cls, config: Any) -> "OIDCSettings":
+    def from_config(cls, config: Any) -> OIDCSettings:
         """Build settings from a Quart ``app.config`` mapping."""
         token_ttl = config.get("JWT_ACCESS_TOKEN_EXPIRES", timedelta(minutes=30))
         # OIDCProviderConfig requires token_ttl <= max_token_ttl (default 1h).
@@ -53,9 +53,7 @@ class OIDCSettings:
             token_ttl=token_ttl,
             max_token_ttl=max_token_ttl,
             refresh_ttl=config.get("JWT_REFRESH_TOKEN_EXPIRES", timedelta(days=7)),
-            key_store_path=config.get(
-                "GOUGH_KEY_STORE_PATH", "/var/gough/keys/oidc_keys.json"
-            ),
+            key_store_path=config.get("GOUGH_KEY_STORE_PATH", "/var/gough/keys/oidc_keys.json"),
             # In-memory keystore for dev/test; file-backed (persistent) otherwise.
             in_memory=bool(config.get("DEBUG") or config.get("TESTING")),
         )
@@ -93,9 +91,7 @@ class AsyncStaticKeyVerifier:
         # already-authenticated token — this is NOT unverified trust, hence the
         # suppression of the generic unverified-jwt-decode rule.
         # nosemgrep: unverified-jwt-decode
-        token_use = jwt.decode(raw_token, options={"verify_signature": False}).get(
-            "token_use"
-        )
+        token_use = jwt.decode(raw_token, options={"verify_signature": False}).get("token_use")
         if token_use != "access":
             raise ValueError(f"token_use {token_use!r} is not an access token")
         return claims.model_dump()

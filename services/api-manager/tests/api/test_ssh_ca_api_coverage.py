@@ -6,10 +6,9 @@ Comprehensive coverage for app/api/ssh_ca.py endpoints:
 - POST /api/v1/ssh-ca/sign (any auth user)
 """
 
-from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
-from types import SimpleNamespace
 import importlib
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -18,8 +17,10 @@ def _passthrough_decorator(*dargs, **dkwargs):
     """Support both styles: @auth_required and @require_scopes("...")."""
     if len(dargs) == 1 and callable(dargs[0]) and not dkwargs:
         return dargs[0]
+
     def _wrap(fn):
         return fn
+
     return _wrap
 
 
@@ -39,6 +40,7 @@ def _make_db_mock(first_result=None):
 def ssh_ca_app(monkeypatch):
     """Build Quart app with SSH CA blueprint; patch auth at module level."""
     import sys
+
     import app.middleware as mw_mod
     import app.security.scope_enforcement as scope_mod
 
@@ -50,6 +52,7 @@ def ssh_ca_app(monkeypatch):
         monkeypatch.setitem(sys.modules, "app.api.ssh_ca", sys.modules["app.api.ssh_ca"])
 
     import app.api.ssh_ca as ssh_ca_mod
+
     ssh_ca_mod = importlib.reload(ssh_ca_mod)
 
     from quart import Quart, g
@@ -106,8 +109,7 @@ class TestInitializeCA:
         monkeypatch.setattr(ssh_ca_mod, "SSHCertificateAuthority", lambda *a, **kw: ca_instance)
 
         response = await ssh_ca_client.post(
-            "/api/v1/ssh-ca/initialize",
-            json={"ca_name": "Test CA"}
+            "/api/v1/ssh-ca/initialize", json={"ca_name": "Test CA"}
         )
 
         assert response.status_code == 201
@@ -124,8 +126,7 @@ class TestInitializeCA:
         monkeypatch.setattr(ssh_ca_mod, "get_db", lambda: db_mock)
 
         response = await ssh_ca_client.post(
-            "/api/v1/ssh-ca/initialize",
-            json={"ca_name": "Test CA"}
+            "/api/v1/ssh-ca/initialize", json={"ca_name": "Test CA"}
         )
 
         assert response.status_code == 409
@@ -145,8 +146,7 @@ class TestInitializeCA:
         monkeypatch.setattr(ssh_ca_mod, "SSHCertificateAuthority", lambda *a, **kw: ca_instance)
 
         response = await ssh_ca_client.post(
-            "/api/v1/ssh-ca/initialize",
-            json={"ca_name": "Test CA"}
+            "/api/v1/ssh-ca/initialize", json={"ca_name": "Test CA"}
         )
 
         assert response.status_code == 500
@@ -164,17 +164,16 @@ class TestInitializeCA:
         ca_instance.get_public_key.return_value = "ssh-rsa AAAA..."
         monkeypatch.setattr(ssh_ca_mod, "SSHCertificateAuthority", lambda *a, **kw: ca_instance)
 
-        response = await ssh_ca_client.post(
-            "/api/v1/ssh-ca/initialize",
-            json={}
-        )
+        response = await ssh_ca_client.post("/api/v1/ssh-ca/initialize", json={})
 
         assert response.status_code == 201
         data = await response.get_json()
         assert data["ca_name"] == "Gough SSH CA"
 
     @pytest.mark.asyncio
-    async def test_initialize_ca_missing_ca_name_field(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_initialize_ca_missing_ca_name_field(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test CA initialization with missing ca_name but allows default."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -277,7 +276,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": 3600,
-            }
+            },
         )
 
         assert response.status_code == 200
@@ -302,8 +301,7 @@ class TestSignCertificate:
         app, ssh_ca_mod = ssh_ca_app
 
         response = await ssh_ca_client.post(
-            "/api/v1/ssh-ca/sign",
-            json={"public_key": "ssh-rsa AAAA..."}
+            "/api/v1/ssh-ca/sign", json={"public_key": "ssh-rsa AAAA..."}
         )
 
         assert response.status_code == 400
@@ -311,7 +309,9 @@ class TestSignCertificate:
         assert "required" in data.get("error", "").lower()
 
     @pytest.mark.asyncio
-    async def test_sign_certificate_principals_not_list(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_sign_certificate_principals_not_list(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test signing with principals as non-list."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -323,7 +323,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": "ubuntu",
                 "validity_seconds": 3600,
-            }
+            },
         )
 
         assert response.status_code == 400
@@ -331,7 +331,9 @@ class TestSignCertificate:
         assert "principals" in data.get("error", "").lower()
 
     @pytest.mark.asyncio
-    async def test_sign_certificate_principals_empty_list(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_sign_certificate_principals_empty_list(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test signing with empty principals list."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -343,7 +345,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": [],
                 "validity_seconds": 3600,
-            }
+            },
         )
 
         assert response.status_code == 400
@@ -351,7 +353,9 @@ class TestSignCertificate:
         assert "principals" in data.get("error", "").lower()
 
     @pytest.mark.asyncio
-    async def test_sign_certificate_validity_seconds_not_int(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_sign_certificate_validity_seconds_not_int(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test signing with validity_seconds as non-int."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -363,7 +367,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": "3600",
-            }
+            },
         )
 
         assert response.status_code == 400
@@ -371,7 +375,9 @@ class TestSignCertificate:
         assert "validity" in data.get("error", "").lower()
 
     @pytest.mark.asyncio
-    async def test_sign_certificate_validity_seconds_non_positive(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_sign_certificate_validity_seconds_non_positive(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test signing with non-positive validity_seconds."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -383,7 +389,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": 0,
-            }
+            },
         )
 
         assert response.status_code == 400
@@ -405,7 +411,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": 3600,
-            }
+            },
         )
 
         assert response.status_code == 400
@@ -413,7 +419,9 @@ class TestSignCertificate:
         assert "shell" in data.get("error", "").lower()
 
     @pytest.mark.asyncio
-    async def test_sign_certificate_ca_not_initialized(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_sign_certificate_ca_not_initialized(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test signing when CA not initialized."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -430,7 +438,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": 3600,
-            }
+            },
         )
 
         assert response.status_code == 404
@@ -462,13 +470,15 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": 3600,
-            }
+            },
         )
 
         assert response.status_code == 500
 
     @pytest.mark.asyncio
-    async def test_sign_certificate_multiple_principals(self, ssh_ca_client, ssh_ca_app, monkeypatch):
+    async def test_sign_certificate_multiple_principals(
+        self, ssh_ca_client, ssh_ca_app, monkeypatch
+    ):
         """Test signing with multiple principals."""
         app, ssh_ca_mod = ssh_ca_app
 
@@ -490,7 +500,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu", "root", "admin"],
                 "validity_seconds": 7200,
-            }
+            },
         )
 
         assert response.status_code == 200
@@ -520,7 +530,7 @@ class TestSignCertificate:
                 "resource_id": "res-123",
                 "principals": ["ubuntu"],
                 "validity_seconds": 86400,  # 1 day
-            }
+            },
         )
 
         assert response.status_code == 200

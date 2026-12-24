@@ -30,20 +30,18 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional, Protocol, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from ..clients.waddleai import (
     ALLOWED_HORIZON_DAYS,
     ClusterAggregate,
     ForecastBundle,
-    MetricSample,
     NodeForecast,
     NodeRiskScore,
     WaddleAIClient,
-    WaddleAIDegradedResponse,
-    WaddleAIUnavailableResponse,
 )
 
 log = logging.getLogger(__name__)
@@ -62,22 +60,20 @@ class PrometheusClientProtocol(Protocol):
     """
 
     async def snapshot_node_usage(
-        self, node_ids: Optional[Sequence[int]] = None
-    ) -> list["NodeUsageSnapshot"]:
+        self, node_ids: Sequence[int] | None = None
+    ) -> list[NodeUsageSnapshot]:
         """Return current per-node CPU/RAM/disk/net usage."""
 
-    async def snapshot_cluster_usage(self) -> "ClusterUsageSnapshot":
+    async def snapshot_cluster_usage(self) -> ClusterUsageSnapshot:
         """Return current cluster-aggregate CPU/RAM/disk usage."""
 
 
 class RedisCacheProtocol(Protocol):
     """Minimal Redis interface — set/get JSON values with TTL."""
 
-    async def get(self, key: str) -> Optional[str]:
-        ...
+    async def get(self, key: str) -> str | None: ...
 
-    async def set(self, key: str, value: str, ex: Optional[int] = None) -> Any:
-        ...
+    async def set(self, key: str, value: str, ex: int | None = None) -> Any: ...
 
 
 class DBSessionProtocol(Protocol):
@@ -144,7 +140,7 @@ class CapacityPredictor:
         prometheus_client: PrometheusClientProtocol,
         waddleai_client: WaddleAIClient,
         *,
-        redis_client: Optional[RedisCacheProtocol] = None,
+        redis_client: RedisCacheProtocol | None = None,
     ) -> None:
         self._db = db_session
         self._prom = prometheus_client
@@ -156,7 +152,7 @@ class CapacityPredictor:
     async def compute_forecast(
         self,
         horizon_days: int = 7,
-        node_ids: Optional[list[int]] = None,
+        node_ids: list[int] | None = None,
     ) -> tuple[ForecastBundle, Any]:
         """Return ``(bundle, raw_waddleai_result_or_None)``.
 
@@ -169,8 +165,7 @@ class CapacityPredictor:
         """
         if horizon_days not in ALLOWED_HORIZON_DAYS:
             raise ValueError(
-                f"horizon_days must be one of {sorted(ALLOWED_HORIZON_DAYS)}, "
-                f"got {horizon_days}"
+                f"horizon_days must be one of {sorted(ALLOWED_HORIZON_DAYS)}, got {horizon_days}"
             )
 
         cache_key = _FORECAST_CACHE_KEY.format(
@@ -198,9 +193,7 @@ class CapacityPredictor:
             return result, "ok"
 
         # Degraded or unavailable — synthesize from Prometheus.
-        bundle = await self._synthesize_forecast(
-            horizon_days=horizon_days, node_ids=node_ids
-        )
+        bundle = await self._synthesize_forecast(horizon_days=horizon_days, node_ids=node_ids)
         # Don't cache fallback values — operator should see live Prom on
         # each request when WaddleAI is degraded.
         return bundle, result
@@ -238,7 +231,7 @@ class CapacityPredictor:
     async def _synthesize_forecast(
         self,
         horizon_days: int,
-        node_ids: Optional[list[int]],
+        node_ids: list[int] | None,
     ) -> ForecastBundle:
         """Produce a Prometheus-backed forecast via linear regression.
 
@@ -306,14 +299,14 @@ class CapacityPredictor:
 
         return ForecastBundle(
             horizon_days=horizon_days,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             confidence="low",
             per_node=per_node,
             cluster=cluster,
         )
 
     async def _forecast_metric(
-        self, node_id: Optional[int], metric: str, current_value: float, horizon_days: int
+        self, node_id: int | None, metric: str, current_value: float, horizon_days: int
     ) -> tuple[float, str]:
         """Forecast a single metric via linear regression over 30-day history.
 

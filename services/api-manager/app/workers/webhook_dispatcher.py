@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import dataclasses
 import datetime as _dt
 import hashlib
 import hmac
@@ -32,8 +31,9 @@ import json
 import logging
 import os
 import secrets as _secrets
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Iterable, Optional
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -52,13 +52,13 @@ log = logging.getLogger(__name__)
 # Spec: explicit per-attempt delays (attempt #1 is immediate; subsequent retries
 # wait these durations between attempts). Max attempts = 1 + len(_RETRY_DELAYS).
 _RETRY_DELAYS_SECONDS: tuple[float, ...] = (
-    1.0,           # 1s
-    5.0,           # 5s
-    30.0,          # 30s
-    5 * 60.0,      # 5m
-    30 * 60.0,     # 30m
-    2 * 3600.0,    # 2h
-    12 * 3600.0,   # 12h
+    1.0,  # 1s
+    5.0,  # 5s
+    30.0,  # 30s
+    5 * 60.0,  # 5m
+    30 * 60.0,  # 30m
+    2 * 3600.0,  # 2h
+    12 * 3600.0,  # 12h
 )
 MAX_ATTEMPTS: int = 1 + len(_RETRY_DELAYS_SECONDS)  # = 8
 
@@ -101,8 +101,8 @@ class DeliveryResult:
     event_id: str
     delivered: bool
     attempts: int
-    final_status: Optional[int]
-    final_error: Optional[str]
+    final_status: int | None
+    final_error: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -117,13 +117,11 @@ def _b64url(data: bytes) -> str:
 
 
 def _utcnow() -> _dt.datetime:
-    return _dt.datetime.now(_dt.timezone.utc)
+    return _dt.datetime.now(_dt.UTC)
 
 
 def _rfc3339(ts: _dt.datetime) -> str:
-    return ts.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
-        f"{ts.microsecond:06d}Z"
-    )
+    return ts.astimezone(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.") + (f"{ts.microsecond:06d}Z")
 
 
 def _new_event_id() -> str:
@@ -162,13 +160,11 @@ class WebhookDispatcher:
         db_session: Any,
         vault_client: Any,
         *,
-        cluster_id: Optional[str] = None,
-        http_client: Optional[httpx.AsyncClient] = None,
+        cluster_id: str | None = None,
+        http_client: httpx.AsyncClient | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        nats_publisher: Optional[Callable[[str, bytes], Awaitable[None]]] = None,
-        endpoint_loader: Optional[
-            Callable[[str], Iterable[WebhookEndpoint]]
-        ] = None,
+        nats_publisher: Callable[[str, bytes], Awaitable[None]] | None = None,
+        endpoint_loader: Callable[[str], Iterable[WebhookEndpoint]] | None = None,
     ) -> None:
         self._db = db_session
         self._key_mgr = WebhookKeyManager(vault_client)
@@ -271,15 +267,13 @@ class WebhookDispatcher:
     # ------------------------------------------------------------------
     # Single delivery (retry loop)
     # ------------------------------------------------------------------
-    async def _deliver_one(
-        self, endpoint: WebhookEndpoint, event: dict
-    ) -> DeliveryResult:
+    async def _deliver_one(self, endpoint: WebhookEndpoint, event: dict) -> DeliveryResult:
         body_bytes = json.dumps(
             event, separators=(",", ":"), sort_keys=True, ensure_ascii=False
         ).encode("utf-8")
 
-        last_status: Optional[int] = None
-        last_error: Optional[str] = None
+        last_status: int | None = None
+        last_error: str | None = None
 
         for attempt in range(1, MAX_ATTEMPTS + 1):
             timestamp = _rfc3339(_utcnow())
@@ -361,8 +355,8 @@ class WebhookDispatcher:
         self,
         endpoint: WebhookEndpoint,
         event: dict,
-        last_status: Optional[int],
-        last_error: Optional[str],
+        last_status: int | None,
+        last_error: str | None,
     ) -> None:
         subject = f"gough.webhook.{endpoint.tenant_id}.dead_letter"
         payload = {

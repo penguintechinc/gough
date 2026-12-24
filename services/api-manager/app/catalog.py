@@ -12,6 +12,7 @@ shipped with the product and validated at build time.
 
 from __future__ import annotations
 
+from datetime import UTC
 
 BUILTIN_BIOMES = [
     {
@@ -94,7 +95,7 @@ def seed_builtin_biomes(db: object) -> None:
     biomes table; they are provided in BUILTIN_BIOMES for reference and will be
     resolved at runtime via biome-specific configuration or defaults.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     for spec in BUILTIN_BIOMES:
         # Check if biome already exists by name
@@ -107,6 +108,6 @@ def seed_builtin_biomes(db: object) -> None:
                 lock_to_host=spec["lock_to_host"],
                 emits_joiner_secrets=spec["emits_joiner_secrets"],
                 signature_verified=True,
-                published_at=datetime.now(timezone.utc),
+                published_at=datetime.now(UTC),
             )
     db.commit()

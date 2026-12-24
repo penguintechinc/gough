@@ -5,8 +5,10 @@ creates them on fresh databases.
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     Column,
@@ -15,14 +17,12 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     LargeBinary,
     Numeric,
     String,
     Text,
     TypeDecorator,
     UniqueConstraint,
-    Uuid,
     func,
     text,
 )
@@ -34,6 +34,7 @@ from .models_sqlalchemy import Base
 
 class UUID(TypeDecorator):
     """Platform-agnostic UUID type that stores as STRING(36) and handles both UUID and string objects."""
+
     impl = String(36)
     cache_ok = True
 
@@ -81,12 +82,12 @@ class Node(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -106,8 +107,12 @@ class Node(Base):
     disks = relationship("Disk", back_populates="node", cascade="all, delete-orphan")
     bmc = relationship("NodeBmc", back_populates="node", uselist=False)
     firmware = relationship("HardwareFirmware", back_populates="node", cascade="all, delete-orphan")
-    tags_operator = relationship("NodeTagOperator", back_populates="node", cascade="all, delete-orphan")
-    biome_assignments = relationship("NodeBiomeAssignment", back_populates="node", cascade="all, delete-orphan")
+    tags_operator = relationship(
+        "NodeTagOperator", back_populates="node", cascade="all, delete-orphan"
+    )
+    biome_assignments = relationship(
+        "NodeBiomeAssignment", back_populates="node", cascade="all, delete-orphan"
+    )
 
 
 class Disk(Base):
@@ -121,21 +126,21 @@ class Disk(Base):
     device_path = Column(String(255), nullable=False)
     serial = Column(String(64), nullable=True)
     capacity_bytes = Column(BigInteger, nullable=False)
-    rotational = Column(Boolean, nullable=False, server_default='false')
+    rotational = Column(Boolean, nullable=False, server_default="false")
     smart_status = Column(String(16), nullable=False, server_default="unknown")
     smart_attributes_json = Column(JSON, nullable=True)
-    reserved_for_storage = Column(Boolean, nullable=False, server_default='false')
+    reserved_for_storage = Column(Boolean, nullable=False, server_default="false")
     storage_backend = Column(String(32), nullable=True)
     tier = Column(String(16), nullable=False, server_default="bulk")
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -170,12 +175,12 @@ class DiskPlan(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -200,7 +205,7 @@ class StorageBackend(Base):
     tenant_id = Column(String(255), nullable=False, server_default="__default__")
     kind = Column(String(16), nullable=False)
     name = Column(String(255), nullable=False)
-    is_default = Column(Boolean, nullable=False, server_default='false')
+    is_default = Column(Boolean, nullable=False, server_default="false")
     config_json = Column(JSON, nullable=True)
     credentials_ref = Column(String(255), nullable=True)
     status = Column(String(16), nullable=False, server_default="initializing")
@@ -210,12 +215,12 @@ class StorageBackend(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -248,7 +253,7 @@ class Biome(Base):
     egg_kind = Column(String(64), nullable=True)
     snap_name = Column(String(255), nullable=True)
     snap_channel = Column(String(64), nullable=True, server_default="stable")
-    snap_classic = Column(Boolean, nullable=False, server_default='false')
+    snap_classic = Column(Boolean, nullable=False, server_default="false")
     cloud_init_content = Column(Text, nullable=True)
     lxd_image_alias = Column(String(255), nullable=True)
     # Written by app/api/biomes.py:create_biome alongside lxd_image_alias --
@@ -260,13 +265,13 @@ class Biome(Base):
     # (which describe runtime shape). Also written by create_biome.
     biome_type = Column(String(64), nullable=True)
     lxd_profiles = Column(JSON, nullable=True)
-    is_hypervisor_config = Column(Boolean, nullable=False, server_default='false')
+    is_hypervisor_config = Column(Boolean, nullable=False, server_default="false")
     dependencies = Column(JSON, nullable=True)
     min_ram_mb = Column(Integer, nullable=True)
     min_disk_gb = Column(Integer, nullable=True)
     required_architecture = Column(String(32), nullable=True, server_default="any")
-    is_active = Column(Boolean, nullable=False, server_default='true')
-    is_default = Column(Boolean, nullable=False, server_default='false')
+    is_active = Column(Boolean, nullable=False, server_default="true")
+    is_default = Column(Boolean, nullable=False, server_default="false")
     checksum = Column(String(255), nullable=True)
     size_bytes = Column(BigInteger, nullable=True)
     signing_status = Column(String(32), nullable=True, server_default="unsigned")
@@ -277,21 +282,21 @@ class Biome(Base):
     biome_kind = Column(String(32), nullable=False, server_default="custom")
     phase = Column(String(32), nullable=False, server_default="post_deploy")
     workload_type = Column(String(8), nullable=False, server_default="lxc")
-    lock_to_host = Column(Boolean, nullable=False, server_default='false')
-    auto_join_cluster = Column(Boolean, nullable=False, server_default='false')
+    lock_to_host = Column(Boolean, nullable=False, server_default="false")
+    auto_join_cluster = Column(Boolean, nullable=False, server_default="false")
     upgrade_strategy = Column(String(16), nullable=False, server_default="rolling")
     storage_requirements_json = Column(JSON, nullable=True)
     readiness_probe = Column(JSON, nullable=True)
     signing_key_id = Column(String(255), nullable=True)
     image_digest = Column(String(255), nullable=True)
-    signature_verified = Column(Boolean, nullable=False, server_default='false')
+    signature_verified = Column(Boolean, nullable=False, server_default="false")
     published_at = Column(DateTime(timezone=True), nullable=True)
     sbom_url = Column(String(1024), nullable=True)
     registry_url = Column(String(1024), nullable=True)
     requires_hardware_tags = Column(JSON, nullable=True)
     prefers_hardware_tags = Column(JSON, nullable=True)
     forbids_hardware_tags = Column(JSON, nullable=True)
-    emits_joiner_secrets = Column(Boolean, nullable=False, server_default='false')
+    emits_joiner_secrets = Column(Boolean, nullable=False, server_default="false")
     joiner_emit_spec = Column(JSON, nullable=True)
     consumes_joiner_secrets_from = Column(JSON, nullable=True)
     joiner_consume_spec = Column(JSON, nullable=True)
@@ -333,19 +338,19 @@ class NodeBiomeAssignment(Base):
     assigned_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     deployed_at = Column(DateTime(timezone=True), nullable=True)
     removed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -380,13 +385,13 @@ class Deployment(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -432,12 +437,8 @@ class UpgradeRun(Base):
     rollback_reason = Column(Text, nullable=True)
     #: OIDC ``sub`` of whoever requested the upgrade -- audit only.
     actor_sub = Column(String(255), nullable=False)
-    created_at = Column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-    updated_at = Column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (
         Index("ix_upgrade_runs_biome_id", "biome_id"),
@@ -464,20 +465,20 @@ class NodeBmc(Base):
     username_ref = Column(String(255), nullable=False)
     password_ref = Column(String(255), nullable=False)
     cert_fingerprint = Column(String(95), nullable=True)
-    session_ttl_sec = Column(Integer, nullable=False, server_default='1800')
+    session_ttl_sec = Column(Integer, nullable=False, server_default="1800")
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     capabilities = Column(JSON, nullable=True)
     firmware_summary = Column(JSON, nullable=True)
-    factory_creds_detected = Column(Boolean, nullable=False, server_default='false')
+    factory_creds_detected = Column(Boolean, nullable=False, server_default="false")
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -508,12 +509,12 @@ class HardwareFirmware(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -543,7 +544,7 @@ class NodeTagOperator(Base):
     set_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -574,17 +575,17 @@ class SpiffeTrustEntry(Base):
     trust_domain = Column(String(255), nullable=False)
     parent_spiffe_id = Column(String(512), nullable=True)
     selectors = Column(JSON, nullable=True)
-    ttl_seconds = Column(Integer, nullable=False, server_default='3600')
-    active = Column(Boolean, nullable=False, server_default='true')
+    ttl_seconds = Column(Integer, nullable=False, server_default="3600")
+    active = Column(Boolean, nullable=False, server_default="true")
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -620,11 +621,13 @@ class JoinerSecret(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     rotated_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
-    audit_event_id = Column(UUID(), ForeignKey("audit_events.id", ondelete="SET NULL"), nullable=True)
+    audit_event_id = Column(
+        UUID(), ForeignKey("audit_events.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         # postgresql_where is honored (partial index) on Postgres and ignored
@@ -632,7 +635,9 @@ class JoinerSecret(Base):
         # migration this table was originally created by.
         Index(
             "ix_joiner_secrets_cluster_egg_extractor",
-            "cluster_id", "biome_kind", "extractor_name",
+            "cluster_id",
+            "biome_kind",
+            "extractor_name",
             postgresql_where=text("revoked_at IS NULL"),
         ),
         Index(
@@ -691,7 +696,9 @@ class MigrationEvent(Base):
 
     id = Column(UUID(), primary_key=True)
     tenant_id = Column(String(255), nullable=False, server_default="__default__")
-    biome_instance_id = Column(Integer, ForeignKey("node_egg_assignments.id", ondelete="SET NULL"), nullable=True)
+    biome_instance_id = Column(
+        Integer, ForeignKey("node_egg_assignments.id", ondelete="SET NULL"), nullable=True
+    )
     biome_id = Column(Integer, nullable=True)
     biome_kind = Column(String(64), nullable=True)
     src_node_id = Column(Integer, ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True)
@@ -703,7 +710,7 @@ class MigrationEvent(Base):
     started_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     completed_at = Column(DateTime(timezone=True), nullable=True)
     duration_seconds = Column(Integer, nullable=True)
@@ -726,28 +733,28 @@ class MigrationPolicy(Base):
 
     id = Column(UUID(), primary_key=True)
     cluster_id = Column(UUID(), nullable=False, unique=True)
-    enabled = Column(Boolean, nullable=False, server_default='false')
-    evaluation_interval_seconds = Column(Integer, nullable=False, server_default='300')
-    min_healthy_nodes = Column(Integer, nullable=False, server_default='3')
-    max_concurrent_migrations = Column(Integer, nullable=False, server_default='1')
-    require_target_capacity_headroom_cpu_pct = Column(Integer, nullable=False, server_default='20')
-    require_target_capacity_headroom_mem_pct = Column(Integer, nullable=False, server_default='20')
-    require_target_capacity_headroom_disk_pct = Column(Integer, nullable=False, server_default='15')
-    rollback_on_destination_failure = Column(Boolean, nullable=False, server_default='true')
-    rollback_window_seconds = Column(Integer, nullable=False, server_default='300')
-    forbid_migration_during_partition = Column(Boolean, nullable=False, server_default='true')
-    forbid_migration_during_maintenance = Column(Boolean, nullable=False, server_default='true')
-    waddleai_risk_threshold = Column(Float, nullable=False, server_default='0.75')
-    capacity_forecast_horizon_days = Column(Integer, nullable=False, server_default='7')
+    enabled = Column(Boolean, nullable=False, server_default="false")
+    evaluation_interval_seconds = Column(Integer, nullable=False, server_default="300")
+    min_healthy_nodes = Column(Integer, nullable=False, server_default="3")
+    max_concurrent_migrations = Column(Integer, nullable=False, server_default="1")
+    require_target_capacity_headroom_cpu_pct = Column(Integer, nullable=False, server_default="20")
+    require_target_capacity_headroom_mem_pct = Column(Integer, nullable=False, server_default="20")
+    require_target_capacity_headroom_disk_pct = Column(Integer, nullable=False, server_default="15")
+    rollback_on_destination_failure = Column(Boolean, nullable=False, server_default="true")
+    rollback_window_seconds = Column(Integer, nullable=False, server_default="300")
+    forbid_migration_during_partition = Column(Boolean, nullable=False, server_default="true")
+    forbid_migration_during_maintenance = Column(Boolean, nullable=False, server_default="true")
+    waddleai_risk_threshold = Column(Float, nullable=False, server_default="0.75")
+    capacity_forecast_horizon_days = Column(Integer, nullable=False, server_default="7")
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -765,7 +772,7 @@ class LeaderLease(Base):
     holder_id = Column(String(255), nullable=True)
     acquired_at = Column(DateTime(timezone=True), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=True)
-    version = Column(Integer, nullable=False, server_default='0')
+    version = Column(Integer, nullable=False, server_default="0")
 
     __table_args__ = (
         Index("ix_leader_leases_expires_at", "expires_at"),
@@ -784,7 +791,7 @@ class DrDrill(Base):
     started_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     completed_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(16), nullable=False)
@@ -815,19 +822,19 @@ class SloDefinition(Base):
     domain = Column(String(32), nullable=False)
     target_value = Column(Float, nullable=False)
     target_unit = Column(String(16), nullable=False)
-    window_seconds = Column(Integer, nullable=False, server_default='2592000')
+    window_seconds = Column(Integer, nullable=False, server_default="2592000")
     error_budget_seconds = Column(Integer, nullable=True)
-    alert_threshold_burn_rate = Column(Float, nullable=False, server_default='2.0')
+    alert_threshold_burn_rate = Column(Float, nullable=False, server_default="2.0")
     runbook_url = Column(String(1024), nullable=True)
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -859,7 +866,7 @@ class NodeEvent(Base):
     ts = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     stage = Column(String(255), nullable=False)
     message = Column(String(4096), nullable=False)
@@ -869,7 +876,7 @@ class NodeEvent(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -908,12 +915,12 @@ class WebhookEndpoint(Base):
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (
@@ -1075,7 +1082,9 @@ class DeploymentLog(Base):
     __tablename__ = "deployment_logs"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    deployment_id = Column(String(64), ForeignKey("deployments.id", ondelete="CASCADE"), nullable=False)
+    deployment_id = Column(
+        String(64), ForeignKey("deployments.id", ondelete="CASCADE"), nullable=False
+    )
     message = Column(Text, nullable=False)
     level = Column(String(16), nullable=False, server_default="info")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -1105,7 +1114,9 @@ class ResourcePermission(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "user_id", "resource_type", "resource_id",
+            "user_id",
+            "resource_type",
+            "resource_id",
             name="uq_resource_permissions_user_type_id",
         ),
         Index("ix_resource_permissions_user_id", "user_id"),
@@ -1132,7 +1143,7 @@ class BiomeGroup(Base):
     display_name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     biomes = Column(JSON, nullable=False)
-    is_default = Column(Boolean, nullable=False, server_default='false')
+    is_default = Column(Boolean, nullable=False, server_default="false")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -1161,7 +1172,9 @@ class IpxeMachine(Base):
     status = Column(String(32), nullable=False)
     zone = Column(String(255), nullable=True)
     pool = Column(String(255), nullable=True)
-    boot_config_id = Column(Integer, ForeignKey("ipxe_boot_configs.id", ondelete="SET NULL"), nullable=True)
+    boot_config_id = Column(
+        Integer, ForeignKey("ipxe_boot_configs.id", ondelete="SET NULL"), nullable=True
+    )
     assigned_biomes = Column(JSON, nullable=True)
     dmi_uuid = Column(String(64), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
@@ -1196,9 +1209,9 @@ class IpxeImage(Base):
     image_type = Column(String(32), nullable=False, server_default="minimal")
     minio_bucket = Column(String(255), nullable=True)
     checksum = Column(String(255), nullable=True)
-    is_default = Column(Boolean, nullable=False, server_default='false')
-    is_active = Column(Boolean, nullable=False, server_default='true')
-    size_bytes = Column(BigInteger, nullable=False, server_default='0')
+    is_default = Column(Boolean, nullable=False, server_default="false")
+    is_active = Column(Boolean, nullable=False, server_default="true")
+    size_bytes = Column(BigInteger, nullable=False, server_default="0")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -1219,12 +1232,14 @@ class IpxeBootConfig(Base):
     ipxe_script = Column(Text, nullable=True)
     kernel_params = Column(Text, nullable=True)
     boot_order = Column(JSON, nullable=False)
-    timeout_seconds = Column(Integer, nullable=False, server_default='30')
-    default_image_id = Column(Integer, ForeignKey("ipxe_images.id", ondelete="SET NULL"), nullable=True)
+    timeout_seconds = Column(Integer, nullable=False, server_default="30")
+    default_image_id = Column(
+        Integer, ForeignKey("ipxe_images.id", ondelete="SET NULL"), nullable=True
+    )
     assigned_biome_group_id = Column(
         Integer, ForeignKey("biome_groups.id", ondelete="SET NULL"), nullable=True
     )
-    is_default = Column(Boolean, nullable=False, server_default='false')
+    is_default = Column(Boolean, nullable=False, server_default="false")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
@@ -1249,12 +1264,12 @@ class IpxeConfig(Base):
     dhcp_range_end = Column(String(64), nullable=True)
     dhcp_gateway = Column(String(64), nullable=True)
     dns_servers = Column(JSON, nullable=True)
-    tftp_enabled = Column(Boolean, nullable=False, server_default='true')
+    tftp_enabled = Column(Boolean, nullable=False, server_default="true")
     http_boot_url = Column(String(1024), nullable=True)
     minio_bucket = Column(String(255), nullable=True)
     chain_url = Column(String(1024), nullable=True)
     default_boot_script = Column(Text, nullable=True)
-    is_active = Column(Boolean, nullable=False, server_default='true')
+    is_active = Column(Boolean, nullable=False, server_default="true")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

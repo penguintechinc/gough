@@ -12,14 +12,14 @@ from __future__ import annotations
 import base64
 import datetime as _dt
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 
 def _now_iso() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat().replace("+00:00", "Z")
+    return _dt.datetime.now(_dt.UTC).isoformat().replace("+00:00", "Z")
 
 
 def _b64(data: bytes) -> str:
@@ -85,11 +85,11 @@ class _Transit:
         *,
         name: str,
         mount_point: str = "transit",
-        hash_input: Optional[str] = None,
-        input: Optional[str] = None,
-        hash_algorithm: Optional[str] = None,
+        hash_input: str | None = None,
+        input: str | None = None,
+        hash_algorithm: str | None = None,
         prehashed: bool = False,
-        marshaling_algorithm: Optional[str] = None,
+        marshaling_algorithm: str | None = None,
         **_: Any,
     ) -> dict:
         key = self.keys[name]
@@ -118,14 +118,16 @@ class _Transit:
         else:  # pragma: no cover
             raise ValueError(f"unsupported key_type: {key.key_type}")
 
-        public_pem = priv.public_key().public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode("ascii")
-        key.latest_version += 1
-        key.versions[key.latest_version] = _TransitVersion(
-            private_key=priv, public_pem=public_pem
+        public_pem = (
+            priv.public_key()
+            .public_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            .decode("ascii")
         )
+        key.latest_version += 1
+        key.versions[key.latest_version] = _TransitVersion(private_key=priv, public_pem=public_pem)
 
 
 # ---------------------------------------------------------------------------
@@ -141,9 +143,7 @@ class _KVv2:
         self.store[(mount_point, path)] = dict(secret)
         return {"data": {"version": 1}}
 
-    def read_secret_version(
-        self, *, path: str, mount_point: str = "secret"
-    ) -> dict:
+    def read_secret_version(self, *, path: str, mount_point: str = "secret") -> dict:
         if (mount_point, path) not in self.store:
             raise KeyError(path)
         return {"data": {"data": dict(self.store[(mount_point, path)])}}

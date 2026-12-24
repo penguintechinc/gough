@@ -6,13 +6,10 @@ Comprehensive coverage for app/websocket.py:
 """
 
 import asyncio
-import os
-import struct
 import subprocess
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from app.websocket import ShellSessionManager, _get_shell_command
 
 
@@ -96,7 +93,7 @@ class TestShellSessionManagerStart:
             # Mock pty.openpty
             mock_thread.side_effect = [
                 (5, 6),  # pty.openpty call
-                None,     # resize call
+                None,  # resize call
                 MagicMock(pid=1234),  # Popen call
             ]
 
@@ -118,7 +115,7 @@ class TestShellSessionManagerStart:
             process_mock = MagicMock(pid=1234)
             mock_thread.side_effect = [
                 (5, 6),  # pty.openpty
-                None,     # resize
+                None,  # resize
                 process_mock,  # Popen
             ]
 
@@ -137,7 +134,7 @@ class TestShellSessionManagerStart:
         with patch("app.websocket.asyncio.to_thread") as mock_thread:
             mock_thread.side_effect = [
                 (5, 6),  # pty.openpty
-                None,     # resize
+                None,  # resize
                 MagicMock(pid=1234),  # Popen
             ]
 
@@ -158,7 +155,7 @@ class TestShellSessionManagerStart:
         with patch("app.websocket.asyncio.to_thread") as mock_thread:
             mock_thread.side_effect = [
                 (5, 6),  # pty.openpty
-                None,     # resize
+                None,  # resize
                 MagicMock(pid=1234),  # Popen
             ]
 
@@ -294,13 +291,17 @@ class TestShellSessionManagerCleanup:
             def __init__(self):
                 self.done_value = False
                 self.cancel_called = False
+
             def done(self):
                 return self.done_value
+
             def cancel(self):
                 self.cancel_called = True
+
             def __await__(self):
                 async def _inner():
                     raise asyncio.CancelledError()
+
                 return _inner().__await__()
 
         mock_task = MockTask()
@@ -393,8 +394,10 @@ class TestShellSessionManagerCleanup:
         manager.master_fd = 5
 
         with patch("app.websocket.asyncio.to_thread") as mock_thread:
+
             def raise_oserror(*args, **kwargs):
                 raise OSError("Already closed")
+
             mock_thread.side_effect = raise_oserror
 
             # Should not raise, just continue
@@ -409,8 +412,10 @@ class TestShellSessionManagerCleanup:
         manager.slave_fd = 6
 
         with patch("app.websocket.asyncio.to_thread") as mock_thread:
+
             def raise_oserror(*args, **kwargs):
                 raise OSError("Already closed")
+
             mock_thread.side_effect = raise_oserror
 
             # Should not raise, just continue
@@ -455,13 +460,17 @@ class TestShellSessionManagerCleanup:
             def __init__(self):
                 self.done_value = False
                 self.cancel_called = False
+
             def done(self):
                 return self.done_value
+
             def cancel(self):
                 self.cancel_called = True
+
             def __await__(self):
                 async def _inner():
                     raise asyncio.CancelledError()
+
                 return _inner().__await__()
 
         mock_task = MockTask()
@@ -620,6 +629,7 @@ class TestShellSessionManagerReadOutput:
             # First: select timeout (no data)
             # Then stop running
             call_count = [0]
+
             def side_effect(*args, **kwargs):
                 call_count[0] += 1
                 if call_count[0] == 1:

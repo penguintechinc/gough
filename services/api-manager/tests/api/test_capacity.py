@@ -12,14 +12,11 @@ Coverage:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
-
-from app.api.capacity import capacity_bp
 from app.clients.waddleai import (
     ClusterAggregate,
     ForecastBundle,
@@ -31,9 +28,7 @@ from app.clients.waddleai import (
 from app.workers.capacity_predictor import (
     CapacityPredictor,
     ClusterUsageSnapshot,
-    NodeUsageSnapshot,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -124,13 +119,11 @@ def capacity_app(capacity_predictor, monkeypatch):
 
 class TestCapacityForecast:
     @pytest.mark.asyncio
-    async def test_forecast_waddleai_success(
-        self, capacity_app, capacity_predictor, mock_waddleai
-    ):
+    async def test_forecast_waddleai_success(self, capacity_app, capacity_predictor, mock_waddleai):
         """WaddleAI returns 200 → success envelope with forecast."""
         bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             confidence="high",
             per_node=[
                 NodeForecast(
@@ -197,9 +190,7 @@ class TestCapacityForecast:
         self, capacity_app, capacity_predictor, mock_waddleai
     ):
         """WaddleAI 5xx → success envelope with unavailable metadata."""
-        unavailable = WaddleAIUnavailableResponse(
-            status_code=503, diagnostic="upstream_503"
-        )
+        unavailable = WaddleAIUnavailableResponse(status_code=503, diagnostic="upstream_503")
         mock_waddleai.forecast.return_value = unavailable
 
         client = capacity_app.test_client()
@@ -218,10 +209,14 @@ class TestCapacityForecast:
         """horizon_days defaults to 7."""
         bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             cluster=ClusterAggregate(
-                cpu_used_pct=0, cpu_predicted_pct=0, ram_used_pct=0,
-                ram_predicted_pct=0, disk_used_pct=0, disk_predicted_pct=0,
+                cpu_used_pct=0,
+                cpu_predicted_pct=0,
+                ram_used_pct=0,
+                ram_predicted_pct=0,
+                disk_used_pct=0,
+                disk_predicted_pct=0,
             ),
         )
         mock_waddleai.forecast.return_value = bundle
@@ -245,24 +240,24 @@ class TestCapacityForecast:
         assert "must be 1, 7, or 30" in data["error"]["message"]
 
     @pytest.mark.asyncio
-    async def test_forecast_node_ids_filter(
-        self, capacity_app, capacity_predictor, mock_waddleai
-    ):
+    async def test_forecast_node_ids_filter(self, capacity_app, capacity_predictor, mock_waddleai):
         """node_ids query param is passed to WaddleAI client."""
         bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             cluster=ClusterAggregate(
-                cpu_used_pct=0, cpu_predicted_pct=0, ram_used_pct=0,
-                ram_predicted_pct=0, disk_used_pct=0, disk_predicted_pct=0,
+                cpu_used_pct=0,
+                cpu_predicted_pct=0,
+                ram_used_pct=0,
+                ram_predicted_pct=0,
+                disk_used_pct=0,
+                disk_predicted_pct=0,
             ),
         )
         mock_waddleai.forecast.return_value = bundle
 
         client = capacity_app.test_client()
-        response = await client.get(
-            "/api/v1/capacity/forecast?horizon_days=7&node_ids=1,2,3"
-        )
+        response = await client.get("/api/v1/capacity/forecast?horizon_days=7&node_ids=1,2,3")
         assert response.status_code == 200
 
         # Verify WaddleAI client was called with the node_ids
@@ -274,9 +269,7 @@ class TestCapacityForecast:
     async def test_forecast_invalid_node_ids(self, capacity_app):
         """node_ids not comma-separated integers → validation error."""
         client = capacity_app.test_client()
-        response = await client.get(
-            "/api/v1/capacity/forecast?horizon_days=7&node_ids=a,b,c"
-        )
+        response = await client.get("/api/v1/capacity/forecast?horizon_days=7&node_ids=a,b,c")
         assert response.status_code == 400
 
         data = await response.get_json()
@@ -312,9 +305,7 @@ class TestCapacityRisks:
         assert data["data"]["items"][1]["risk_score"] == 0.3
 
     @pytest.mark.asyncio
-    async def test_risks_waddleai_402_license_required(
-        self, capacity_app, mock_waddleai
-    ):
+    async def test_risks_waddleai_402_license_required(self, capacity_app, mock_waddleai):
         """WaddleAI 402 → success envelope with license_required metadata."""
         degraded = WaddleAIDegradedResponse(
             status_code=402,
@@ -336,9 +327,7 @@ class TestCapacityRisks:
     @pytest.mark.asyncio
     async def test_risks_waddleai_5xx_unavailable(self, capacity_app, mock_waddleai):
         """WaddleAI 5xx → success envelope with unavailable metadata."""
-        unavailable = WaddleAIUnavailableResponse(
-            status_code=500, diagnostic="upstream_500"
-        )
+        unavailable = WaddleAIUnavailableResponse(status_code=500, diagnostic="upstream_500")
         mock_waddleai.risks.return_value = unavailable
 
         client = capacity_app.test_client()

@@ -10,7 +10,7 @@ import json
 import logging
 import uuid
 from datetime import datetime
-from typing import Optional, Any
+from typing import Any
 
 from quart import Blueprint, jsonify, request
 
@@ -18,16 +18,12 @@ from ..auth import require_auth, require_role
 from ..db.run_db import run_db
 from ..models import get_db
 from ..services.storage import (
-    StorageConfig,
-    StorageService,
-    StorageError,
     StorageConfigNotFoundError,
-    StorageAccessError,
-    StorageValidationError,
+    StorageError,
     get_storage_service,
 )
 from ._dto import serialize_storage_config
-from ._helpers import envelope_success, err_bad_request, err_not_found
+from ._helpers import envelope_success, err_bad_request
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +33,7 @@ storage_bp = Blueprint("storage", __name__)
 def _user_has_scope(scope: str) -> bool:
     """Check if current user has a specific scope."""
     from ..middleware import get_current_user
+
     user = get_current_user() or {}
     payload = user.get("_jwt_payload") or {}
     raw = payload.get("scope", "")
@@ -62,9 +59,7 @@ async def list_storage_configs():
 
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
-    rows = await run_db(
-        lambda: db(db.storage_config).select(orderby=~db.storage_config.is_default)
-    )
+    rows = await run_db(lambda: db(db.storage_config).select(orderby=~db.storage_config.is_default))
 
     configs = [serialize_storage_config(row) for row in rows]
 
@@ -112,17 +107,13 @@ async def create_storage_config():
         return jsonify({"error": "Name is required"}), 400
 
     if provider_type not in ["s3", "minio", "gcs", "azure_blob"]:
-        return jsonify(
-            {"error": "Invalid provider_type. Must be: s3, minio, gcs, azure_blob"}
-        ), 400
+        return jsonify({"error": "Invalid provider_type. Must be: s3, minio, gcs, azure_blob"}), 400
 
     if not credentials_path:
         return jsonify({"error": "credentials_path is required"}), 400
 
     if provider_type != "s3" and not endpoint_url:
-        return jsonify(
-            {"error": "endpoint_url required for non-AWS providers"}
-        ), 400
+        return jsonify({"error": "endpoint_url required for non-AWS providers"}), 400
 
     db = get_db()
 
@@ -243,10 +234,11 @@ async def update_storage_config(config_id: int):
             # Regression: gh-22. Off the event loop via run_db() instead
             # of blocking the request coroutine inline.
             existing = await run_db(
-                lambda: db(
-                    (db.storage_config.name == name)
-                    & (db.storage_config.id != config_id)
-                ).select().first()
+                lambda: (
+                    db((db.storage_config.name == name) & (db.storage_config.id != config_id))
+                    .select()
+                    .first()
+                )
             )
             if existing:
                 return (
@@ -629,21 +621,25 @@ async def list_storage_quotas():
 
     quotas = []
     for row in quotas_rows:
-        quotas.append({
-            "id": str(row.id),
-            "tenant_id": row.tenant_id,
-            "resource_type": row.resource_type,
-            "limit_value": float(row.limit_value) if row.limit_value else None,
-            "used_value": float(row.used_value) if row.used_value else None,
-            "unit": row.unit,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-        })
+        quotas.append(
+            {
+                "id": str(row.id),
+                "tenant_id": row.tenant_id,
+                "resource_type": row.resource_type,
+                "limit_value": float(row.limit_value) if row.limit_value else None,
+                "used_value": float(row.used_value) if row.used_value else None,
+                "unit": row.unit,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+        )
 
-    return envelope_success({
-        "quotas": quotas,
-        "total": len(quotas),
-    })
+    return envelope_success(
+        {
+            "quotas": quotas,
+            "total": len(quotas),
+        }
+    )
 
 
 @storage_bp.route("/quota-request", methods=["POST"])

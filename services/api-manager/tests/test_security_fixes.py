@@ -8,16 +8,16 @@ Tests FIX 3: Fail-closed secret validation at startup
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock, patch
+
 import jwt
 import pytest
-from datetime import datetime, timezone, timedelta
-from unittest.mock import MagicMock, patch
-from quart import Quart, g
+from app.config import Config, DevelopmentConfig, ProductionConfig
 from app.security.credentials import (
-    validate_one_time_bootstrap_token,
     InvalidCredentialError,
+    validate_one_time_bootstrap_token,
 )
-from app.config import Config, ProductionConfig, DevelopmentConfig
 
 
 class TestBootstrapTokenSignatureVerification:
@@ -43,7 +43,7 @@ class TestBootstrapTokenSignatureVerification:
         correct_secret = "the-real-bootstrap-secret"
         wrong_secret = "attacker-forged-secret"
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires = now + timedelta(minutes=5)
 
         payload = {
@@ -79,7 +79,7 @@ class TestBootstrapTokenSignatureVerification:
         """
         secret = "shared-bootstrap-secret"
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires = now + timedelta(minutes=4)  # Within 10-minute TTL
 
         payload = {
@@ -109,7 +109,7 @@ class TestBootstrapTokenSignatureVerification:
 
         # Create a token with alg=none by manipulating the JWT directly
         # (In Python-JWT, we can't directly use alg=none, so we'll catch the error)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires = now + timedelta(minutes=5)
 
         payload = {
@@ -136,7 +136,7 @@ class TestBootstrapTokenSignatureVerification:
         verify_signature=False when no secret was supplied — this asserts the
         validator now fails closed instead of trusting an unverified token.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires = now + timedelta(minutes=3)
         payload = {
             "nonce": "no-secret-nonce",
@@ -157,7 +157,7 @@ class TestBootstrapTokenSignatureVerification:
         import base64 as _b64
         import json as _json
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires = now + timedelta(minutes=3)
         header = {"alg": "vault-transit", "typ": "JWT", "kid": "gough-bootstrap-jwt"}
         payload = {
@@ -169,9 +169,11 @@ class TestBootstrapTokenSignatureVerification:
         }
 
         def _seg(obj):
-            return _b64.urlsafe_b64encode(
-                _json.dumps(obj, separators=(",", ":")).encode()
-            ).rstrip(b"=").decode()
+            return (
+                _b64.urlsafe_b64encode(_json.dumps(obj, separators=(",", ":")).encode())
+                .rstrip(b"=")
+                .decode()
+            )
 
         sig_seg = _b64.urlsafe_b64encode(b"vault:v1:fakesig").rstrip(b"=").decode()
         token = f"{_seg(header)}.{_seg(payload)}.{sig_seg}"
@@ -272,17 +274,13 @@ class TestConfigValidationFailClosed:
         with patch.object(ProductionConfig, "DEBUG", False):
             with patch.object(ProductionConfig, "TESTING", False):
                 with patch.object(ProductionConfig, "SECRET_KEY", "prod-secret-key-xyz"):
-                    with patch.object(
-                        ProductionConfig, "JWT_SECRET_KEY", "prod-jwt-secret-xyz"
-                    ):
+                    with patch.object(ProductionConfig, "JWT_SECRET_KEY", "prod-jwt-secret-xyz"):
                         with patch.object(
                             ProductionConfig,
                             "SECURITY_PASSWORD_SALT",
                             "dev-salt-change-in-production",
                         ):
-                            with pytest.raises(
-                                RuntimeError, match="SECURITY_PASSWORD_SALT"
-                            ):
+                            with pytest.raises(RuntimeError, match="SECURITY_PASSWORD_SALT"):
                                 ProductionConfig.validate_secrets()
 
     def test_production_config_with_real_secrets_succeeds(self):

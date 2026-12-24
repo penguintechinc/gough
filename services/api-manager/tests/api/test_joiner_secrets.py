@@ -15,18 +15,15 @@ ephemeral Quart app whose ``DB_SESSION_FACTORY`` returns a stub session.
 
 from __future__ import annotations
 
-import json
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from quart import Quart, g
-
 from app.api import joiner_secrets as joiner_module
 from app.api.joiner_secrets import (
     DEFAULT_MFA_REQUIRED_LANES,
@@ -37,6 +34,7 @@ from app.api.joiner_secrets import (
 from app.security.credentials import CredentialType, Principal
 from app.security.tenant import TenantContext
 from app.workers.joiner_secret_emitter import ExtractedMaterial
+from quart import Quart, g
 
 SECRET_FIELDS_MUST_BE_ABSENT: frozenset[str] = frozenset(
     {"ciphertext", "dek_wrapped", "iv", "auth_tag"}
@@ -57,7 +55,7 @@ class FakeJoinerSecret:
     tenant_id: str
     biome_kind: str
     emitter_biome_id: int
-    emitter_node_id: Optional[int]
+    emitter_node_id: int | None
     extractor_name: str
     scope: str
     ciphertext: bytes
@@ -65,13 +63,13 @@ class FakeJoinerSecret:
     auth_tag: bytes
     dek_wrapped: bytes
     vault_kek_name: str
-    ttl_seconds: Optional[int]
-    expires_at: Optional[datetime]
-    rotation_class: Optional[str]
+    ttl_seconds: int | None
+    expires_at: datetime | None
+    rotation_class: str | None
     created_at: datetime
-    rotated_at: Optional[datetime] = None
-    revoked_at: Optional[datetime] = None
-    audit_event_id: Optional[uuid.UUID] = None
+    rotated_at: datetime | None = None
+    revoked_at: datetime | None = None
+    audit_event_id: uuid.UUID | None = None
 
 
 def _make_secret(**overrides: Any) -> FakeJoinerSecret:
@@ -90,9 +88,9 @@ def _make_secret(**overrides: Any) -> FakeJoinerSecret:
         dek_wrapped=b"vault:v1:DEK-MUST-NEVER-LEAK",
         vault_kek_name="gough-joiner-dek-wrap",
         ttl_seconds=3600,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=12),
+        expires_at=datetime.now(UTC) + timedelta(hours=12),
         rotation_class="vault-unseal",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     base.update(overrides)
     return FakeJoinerSecret(**base)
@@ -107,7 +105,7 @@ def _seed_biome(dal_db: Any, **overrides: Any) -> int:
 
 
 def _seed_joiner_secret(
-    dal_db: Any, *, emitter_biome_id: Optional[int] = None, **overrides: Any
+    dal_db: Any, *, emitter_biome_id: int | None = None, **overrides: Any
 ) -> str:
     """Insert a real ``joiner_secrets`` row via penguin-dal; return its id (str).
 
@@ -133,9 +131,9 @@ def _seed_joiner_secret(
         dek_wrapped=b"vault:v1:DEK-MUST-NEVER-LEAK",
         vault_kek_name="gough-joiner-dek-wrap",
         ttl_seconds=3600,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=12),
+        expires_at=datetime.now(UTC) + timedelta(hours=12),
         rotation_class="vault-unseal",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     base.update(overrides)
     base["id"] = str(base["id"])
@@ -149,16 +147,16 @@ class FakeQuery:
     def __init__(self, rows: list[Any]) -> None:
         self._rows = list(rows)
 
-    def filter(self, *_: Any) -> "FakeQuery":
+    def filter(self, *_: Any) -> FakeQuery:
         return self
 
-    def order_by(self, *_: Any) -> "FakeQuery":
+    def order_by(self, *_: Any) -> FakeQuery:
         return self
 
     def all(self) -> list[Any]:
         return list(self._rows)
 
-    def one_or_none(self) -> Optional[Any]:
+    def one_or_none(self) -> Any | None:
         return self._rows[0] if self._rows else None
 
     def one(self) -> Any:
@@ -170,7 +168,7 @@ class _FakeTx:
     (Task 8a -- ``append()`` now needs ``.transaction()``/``Tx.executesql()``,
     not a SQLAlchemy Session; see ``FakeSession`` docstring)."""
 
-    def __init__(self, session: "FakeSession") -> None:
+    def __init__(self, session: FakeSession) -> None:
         self._session = session
 
     def executesql(self, query: str, placeholders: Any = None, **_: Any) -> Any:
@@ -205,7 +203,7 @@ class FakeSession:
         return _FakeTx(self).executesql(query, placeholders, **kwargs)
 
     @contextmanager
-    def transaction(self) -> Iterator["_FakeTx"]:
+    def transaction(self) -> Iterator[_FakeTx]:
         yield _FakeTx(self)
 
     def query(self, _model: Any) -> FakeQuery:
@@ -222,10 +220,10 @@ def _build_app(
     *,
     rows: list[Any],
     principal: Principal,
-    mfa_lane: Optional[str] = None,
-    rotation_provider: Optional[Any] = None,
-    dal_db: Optional[Any] = None,
-    monkeypatch: Optional[pytest.MonkeyPatch] = None,
+    mfa_lane: str | None = None,
+    rotation_provider: Any | None = None,
+    dal_db: Any | None = None,
+    monkeypatch: pytest.MonkeyPatch | None = None,
     rls_scoped: bool = False,
 ) -> Quart:
     """Build a Quart app with ``joiner_secrets_bp`` registered.
@@ -307,7 +305,7 @@ def _build_app(
 
 
 def _principal(
-    *, tenant: str = "acme", scopes: Optional[set[str]] = None, mfa: bool = False
+    *, tenant: str = "acme", scopes: set[str] | None = None, mfa: bool = False
 ) -> Principal:
     claims: dict[str, Any] = {"sub": "user@acme", "tenant": tenant}
     if mfa:
@@ -336,21 +334,21 @@ class TestSerializerSecretContract:
             assert forbidden not in out, f"Serializer leaked {forbidden!r}"
 
     def test_serializer_status_active(self) -> None:
-        row = _make_secret(expires_at=datetime.now(timezone.utc) + timedelta(days=30))
+        row = _make_secret(expires_at=datetime.now(UTC) + timedelta(days=30))
         out = _serialize_joiner_secret(row)
         assert out["status"] == "active"
         assert out["expiring_soon"] is False
 
     def test_serializer_status_expiring_soon(self) -> None:
-        row = _make_secret(expires_at=datetime.now(timezone.utc) + timedelta(hours=1))
+        row = _make_secret(expires_at=datetime.now(UTC) + timedelta(hours=1))
         out = _serialize_joiner_secret(row)
         assert out["status"] == "expiring-soon"
         assert out["expiring_soon"] is True
 
     def test_serializer_status_revoked_takes_precedence(self) -> None:
         row = _make_secret(
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-            revoked_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            revoked_at=datetime.now(UTC),
         )
         out = _serialize_joiner_secret(row)
         assert out["status"] == "revoked"
@@ -484,9 +482,7 @@ class TestListJoinerSecrets:
             monkeypatch=monkeypatch,
             rls_scoped=True,
         )
-        resp_a = await app_a.test_client().get(
-            f"/api/v1/clusters/{cluster_id}/joiner-secrets"
-        )
+        resp_a = await app_a.test_client().get(f"/api/v1/clusters/{cluster_id}/joiner-secrets")
         assert resp_a.status_code == 200
         data_a = await resp_a.get_json()
         assert data_a["count"] == 1
@@ -500,9 +496,7 @@ class TestListJoinerSecrets:
             monkeypatch=monkeypatch,
             rls_scoped=True,
         )
-        resp_b = await app_b.test_client().get(
-            f"/api/v1/clusters/{cluster_id}/joiner-secrets"
-        )
+        resp_b = await app_b.test_client().get(f"/api/v1/clusters/{cluster_id}/joiner-secrets")
         assert resp_b.status_code == 200
         data_b = await resp_b.get_json()
         assert data_b["count"] == 1
@@ -524,13 +518,9 @@ class TestListJoinerSecrets:
             emitter_biome_id=biome_id,
         )
         principal = _principal(scopes={"gough.joiner.read"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
-        resp = await client.get(
-            f"/api/v1/clusters/{cluster_id}/joiner-secrets?biome_kind=vault"
-        )
+        resp = await client.get(f"/api/v1/clusters/{cluster_id}/joiner-secrets?biome_kind=vault")
         assert resp.status_code == 200
         data = await resp.get_json()
         assert data["count"] == 1
@@ -546,16 +536,12 @@ class TestListJoinerSecrets:
             pg_db,
             cluster_id=cluster_id,
             emitter_biome_id=biome_id,
-            revoked_at=datetime.now(timezone.utc),
+            revoked_at=datetime.now(UTC),
         )
         principal = _principal(scopes={"gough.joiner.read"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
-        resp = await client.get(
-            f"/api/v1/clusters/{cluster_id}/joiner-secrets?status=revoked"
-        )
+        resp = await client.get(f"/api/v1/clusters/{cluster_id}/joiner-secrets?status=revoked")
         assert resp.status_code == 200
         data = await resp.get_json()
         assert data["count"] == 1
@@ -574,17 +560,11 @@ class TestListJoinerSecrets:
     ) -> None:
         cluster_id = uuid.uuid4()
         biome_id = _seed_biome(pg_db)
-        _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, scope="tenant", emitter_biome_id=biome_id
-        )
+        _seed_joiner_secret(pg_db, cluster_id=cluster_id, scope="tenant", emitter_biome_id=biome_id)
         principal = _principal(scopes={"gough.joiner.read"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
-        resp = await client.get(
-            f"/api/v1/clusters/{cluster_id}/joiner-secrets?scope=tenant"
-        )
+        resp = await client.get(f"/api/v1/clusters/{cluster_id}/joiner-secrets?scope=tenant")
         assert resp.status_code == 200
         data = await resp.get_json()
         assert data["count"] == 1
@@ -609,9 +589,7 @@ class TestRotateJoinerSecret:
     handler calls ``get_db()``, so they're unchanged.
     """
 
-    async def test_rotate_happy_path(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_rotate_happy_path(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         """Exercises the REAL atomic persist path (``db.transaction()`` +
         ``persist_extracted_material``) -- no ``JoinerSecretEmitter``
         stand-in anymore, since ``rotate_joiner_secret`` no longer calls
@@ -658,18 +636,14 @@ class TestRotateJoinerSecret:
 
         # The new row is genuinely committed and independently readable --
         # not an artifact of reading back inside the same transaction.
-        reread = (
-            pg_db(pg_db.joiner_secrets.id == data["new_secret"]["id"]).select().first()
-        )
+        reread = pg_db(pg_db.joiner_secrets.id == data["new_secret"]["id"]).select().first()
         assert reread is not None
         assert reread.revoked_at is None
 
         # A fresh audit_events row backs the new secret's audit_event_id
         # (the atomic persist path writes its own chain-hashed row rather
         # than going through AuditEventWriter -- see persist_extracted_material).
-        audit_row = (
-            pg_db(pg_db.audit_events.id == data["audit_event_id"]).select().first()
-        )
+        audit_row = pg_db(pg_db.audit_events.id == data["audit_event_id"]).select().first()
         assert audit_row is not None
         assert audit_row.action == "joiner.secret.rotate"
 
@@ -697,9 +671,7 @@ class TestRotateJoinerSecret:
             monkeypatch=monkeypatch,
         )
         # Force the Vault wrap call inside encrypt_envelope to fail.
-        app.config["VAULT_CLIENT"].transit_encrypt.side_effect = RuntimeError(
-            "vault sealed"
-        )
+        app.config["VAULT_CLIENT"].transit_encrypt.side_effect = RuntimeError("vault sealed")
 
         client = app.test_client()
         resp = await client.post(
@@ -728,14 +700,10 @@ class TestRotateJoinerSecret:
         )
         assert resp.status_code == 400
 
-    async def test_rotate_not_found(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_rotate_not_found(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         cluster_id = uuid.uuid4()
         principal = _principal(scopes={"gough.joiner.rotate"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
         resp = await client.post(
             f"/api/v1/clusters/{cluster_id}/joiner-secrets/{uuid.uuid4()}/rotate",
@@ -747,13 +715,9 @@ class TestRotateJoinerSecret:
         self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         cluster_id = uuid.uuid4()
-        secret_id = _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, revoked_at=datetime.now(timezone.utc)
-        )
+        secret_id = _seed_joiner_secret(pg_db, cluster_id=cluster_id, revoked_at=datetime.now(UTC))
         principal = _principal(scopes={"gough.joiner.rotate"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
         resp = await client.post(
             f"/api/v1/clusters/{cluster_id}/joiner-secrets/{secret_id}/rotate",
@@ -788,9 +752,7 @@ class TestRotateJoinerSecret:
         body = await resp.get_json()
         assert body["error"] == "mfa_required"
 
-    async def test_rotate_mfa_satisfied(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_rotate_mfa_satisfied(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         cluster_id = uuid.uuid4()
         secret_id = _seed_joiner_secret(pg_db, cluster_id=cluster_id)
         principal = _principal(scopes={"gough.joiner.rotate"}, mfa=True)
@@ -825,9 +787,7 @@ class TestRotateJoinerSecret:
         cluster_id = uuid.uuid4()
         secret_id = _seed_joiner_secret(pg_db, cluster_id=cluster_id)
         principal = _principal(scopes={"gough.joiner.rotate"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         # No rotation_provider configured
         client = app.test_client()
         resp = await client.post(
@@ -852,15 +812,11 @@ class TestRevokeJoinerSecret:
     return before ``get_db()`` is called, so they're unchanged.
     """
 
-    async def test_revoke_happy_path(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_revoke_happy_path(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         cluster_id = uuid.uuid4()
         secret_id = _seed_joiner_secret(pg_db, cluster_id=cluster_id)
         principal = _principal(scopes={"gough.cluster.admin"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
         resp = await client.delete(
             f"/api/v1/clusters/{cluster_id}/joiner-secrets/{secret_id}",
@@ -894,9 +850,7 @@ class TestRevokeJoinerSecret:
         the ContextVar pool-checkout event (``app.db.rls``) covers it.
         """
         cluster_id = uuid.uuid4()
-        secret_id = _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, tenant_id="tenant-a"
-        )
+        secret_id = _seed_joiner_secret(pg_db, cluster_id=cluster_id, tenant_id="tenant-a")
         principal = _principal(scopes={"gough.cluster.admin"}, tenant="tenant-a")
         app = _build_app(
             rows=[],
@@ -955,14 +909,10 @@ class TestRevokeJoinerSecret:
         )
         assert resp.status_code == 400
 
-    async def test_revoke_not_found(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_revoke_not_found(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         cluster_id = uuid.uuid4()
         principal = _principal(scopes={"gough.cluster.admin"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
         resp = await client.delete(
             f"/api/v1/clusters/{cluster_id}/joiner-secrets/{uuid.uuid4()}",
@@ -974,13 +924,9 @@ class TestRevokeJoinerSecret:
         self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         cluster_id = uuid.uuid4()
-        secret_id = _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, revoked_at=datetime.now(timezone.utc)
-        )
+        secret_id = _seed_joiner_secret(pg_db, cluster_id=cluster_id, revoked_at=datetime.now(UTC))
         principal = _principal(scopes={"gough.cluster.admin"})
-        app = _build_app(
-            rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch
-        )
+        app = _build_app(rows=[], principal=principal, dal_db=pg_db, monkeypatch=monkeypatch)
         client = app.test_client()
         resp = await client.delete(
             f"/api/v1/clusters/{cluster_id}/joiner-secrets/{secret_id}",

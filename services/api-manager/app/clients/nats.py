@@ -36,15 +36,17 @@ import logging
 import os
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 import nats
 from nats.aio.client import Client as NatsAioClient
 from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription as NatsSubscription
-from nats.errors import ConnectionClosedError, NoServersError, TimeoutError as NatsTimeoutError
+from nats.errors import ConnectionClosedError, NoServersError
+from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js import JetStreamContext
 from nats.js.api import ConsumerConfig, DeliverPolicy, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError as JsNotFoundError
@@ -100,8 +102,8 @@ def _generate_ulid() -> str:
 
 def _rfc3339_now() -> str:
     """Return current time in strict RFC 3339 / ISO 8601 with Z suffix."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
-        f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + (
+        f"{datetime.now(UTC).microsecond // 1000:03d}Z"
     )
 
 
@@ -122,9 +124,7 @@ class EventEnvelope:
 
     def to_bytes(self) -> bytes:
         """Serialize to canonical JSON bytes (UTF-8)."""
-        return json.dumps(asdict(self), separators=(",", ":"), sort_keys=False).encode(
-            "utf-8"
-        )
+        return json.dumps(asdict(self), separators=(",", ":"), sort_keys=False).encode("utf-8")
 
 
 @dataclass(slots=True)
@@ -161,7 +161,7 @@ class NatsClient:
         self,
         server_urls: list[str],
         vault_client: VaultClient,
-        cluster_id: Optional[str] = None,
+        cluster_id: str | None = None,
         tenant_id_default: str = "",
         events_max_age_seconds: int = 24 * 60 * 60,
         audit_max_age_seconds: int = 30 * 24 * 60 * 60,
@@ -195,8 +195,8 @@ class NatsClient:
         self._reconnect_wait: float = reconnect_time_wait_seconds
         self._max_reconnect: int = max_reconnect_attempts
 
-        self._nc: Optional[NatsAioClient] = None
-        self._js: Optional[JetStreamContext] = None
+        self._nc: NatsAioClient | None = None
+        self._js: JetStreamContext | None = None
         self._lock = asyncio.Lock()
 
     # ---- credential handling -------------------------------------------------
@@ -313,7 +313,7 @@ class NatsClient:
         event: str,
         data: dict[str, Any],
         *,
-        tenant_id: Optional[str] = None,
+        tenant_id: str | None = None,
         actor_sub: str = "",
         trace_id: str = "",
         request_id: str = "",
@@ -335,10 +335,10 @@ class NatsClient:
         self,
         subject: str,
         payload: dict[str, Any],
-        headers: Optional[dict[str, str]] = None,
+        headers: dict[str, str] | None = None,
         *,
-        event_name: Optional[str] = None,
-        tenant_id: Optional[str] = None,
+        event_name: str | None = None,
+        tenant_id: str | None = None,
         actor_sub: str = "",
         trace_id: str = "",
         request_id: str = "",
@@ -395,22 +395,16 @@ class NatsClient:
             full_headers.update(headers)
 
         try:
-            ack = await self._js.publish(
-                subject=full_subject, payload=body, headers=full_headers
-            )
+            ack = await self._js.publish(subject=full_subject, payload=body, headers=full_headers)
         except (ConnectionClosedError, NatsTimeoutError, NoServersError) as exc:
             raise NatsPublishError(f"JetStream publish failed: {exc}") from exc
 
         primary_seq = ack.seq
 
         if audit:
-            audit_subject = full_subject.replace(
-                EVENTS_SUBJECT_PREFIX, AUDIT_SUBJECT_PREFIX, 1
-            )
+            audit_subject = full_subject.replace(EVENTS_SUBJECT_PREFIX, AUDIT_SUBJECT_PREFIX, 1)
             try:
-                await self._js.publish(
-                    subject=audit_subject, payload=body, headers=full_headers
-                )
+                await self._js.publish(subject=audit_subject, payload=body, headers=full_headers)
             except (ConnectionClosedError, NatsTimeoutError, NoServersError) as exc:
                 # Audit failure is logged but does not roll back the primary
                 # publish - the audit lane is a best-effort compliance mirror.
@@ -433,7 +427,7 @@ class NatsClient:
         durable_name: str,
         handler: Callable[[Msg], Awaitable[None]],
         *,
-        queue: Optional[str] = None,
+        queue: str | None = None,
         manual_ack: bool = True,
         deliver_policy: DeliverPolicy = DeliverPolicy.ALL,
         max_deliver: int = 5,
@@ -501,12 +495,8 @@ class NatsClient:
             manual_ack=manual_ack,
             config=config,
         )
-        logger.info(
-            "Subscribed subject=%s durable=%s queue=%s", full_subject, durable_name, queue
-        )
-        return Subscription(
-            subject=full_subject, durable_name=durable_name, _nats_subscription=sub
-        )
+        logger.info("Subscribed subject=%s durable=%s queue=%s", full_subject, durable_name, queue)
+        return Subscription(subject=full_subject, durable_name=durable_name, _nats_subscription=sub)
 
     # ---- introspection -------------------------------------------------------
 

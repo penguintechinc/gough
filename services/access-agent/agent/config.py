@@ -3,7 +3,6 @@
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
 
 import yaml
 
@@ -14,19 +13,19 @@ class AgentConfig:
 
     # Management server connection
     management_server_url: str = "https://gough.local"
-    enrollment_key: Optional[str] = None
+    enrollment_key: str | None = None
 
     # Agent identity
-    agent_id: Optional[str] = None
+    agent_id: str | None = None
     hostname: str = field(default_factory=lambda: os.uname().nodename)
 
     # JWT tokens (populated after enrollment)
-    access_token: Optional[str] = None
-    refresh_token: Optional[str] = None
+    access_token: str | None = None
+    refresh_token: str | None = None
     token_file: str = "/var/lib/gough-agent/tokens.json"
 
     # SSH CA
-    ca_public_key: Optional[str] = None
+    ca_public_key: str | None = None
     ca_public_key_file: str = "/var/lib/gough-agent/ca.pub"
 
     # rssh server settings
@@ -35,27 +34,25 @@ class AgentConfig:
     host_key_file: str = "/var/lib/gough-agent/host_key"
 
     # Capabilities
-    capabilities: List[str] = field(default_factory=lambda: ["ssh"])
+    capabilities: list[str] = field(default_factory=lambda: ["ssh"])
 
     # Heartbeat settings
     heartbeat_interval: int = 30  # seconds
-    heartbeat_timeout: int = 10   # seconds
+    heartbeat_timeout: int = 10  # seconds
 
     # TLS settings
     verify_ssl: bool = True
-    ca_cert_file: Optional[str] = None
+    ca_cert_file: str | None = None
 
     # Logging
     log_level: str = "INFO"
-    log_file: Optional[str] = "/var/log/gough-agent/agent.log"
+    log_file: str | None = "/var/log/gough-agent/agent.log"
 
     @classmethod
     def from_env(cls) -> "AgentConfig":
         """Load configuration from environment variables."""
         return cls(
-            management_server_url=os.getenv(
-                "GOUGH_MANAGEMENT_SERVER", "https://gough.local"
-            ),
+            management_server_url=os.getenv("GOUGH_MANAGEMENT_SERVER", "https://gough.local"),
             enrollment_key=os.getenv("GOUGH_ENROLLMENT_KEY"),
             hostname=os.getenv("GOUGH_HOSTNAME", os.uname().nodename),
             rssh_listen_host=os.getenv("GOUGH_RSSH_HOST", "0.0.0.0"),
@@ -63,9 +60,7 @@ class AgentConfig:
             heartbeat_interval=int(os.getenv("GOUGH_HEARTBEAT_INTERVAL", "30")),
             verify_ssl=os.getenv("GOUGH_VERIFY_SSL", "true").lower() == "true",
             log_level=os.getenv("GOUGH_LOG_LEVEL", "INFO"),
-            capabilities=os.getenv(
-                "GOUGH_CAPABILITIES", "ssh"
-            ).split(","),
+            capabilities=os.getenv("GOUGH_CAPABILITIES", "ssh").split(","),
         )
 
     @classmethod
@@ -80,13 +75,9 @@ class AgentConfig:
 
         return cls(
             management_server_url=data.get(
-                "management_server_url",
-                os.getenv("GOUGH_MANAGEMENT_SERVER", "https://gough.local")
+                "management_server_url", os.getenv("GOUGH_MANAGEMENT_SERVER", "https://gough.local")
             ),
-            enrollment_key=data.get(
-                "enrollment_key",
-                os.getenv("GOUGH_ENROLLMENT_KEY")
-            ),
+            enrollment_key=data.get("enrollment_key", os.getenv("GOUGH_ENROLLMENT_KEY")),
             hostname=data.get("hostname", os.uname().nodename),
             rssh_listen_host=data.get("rssh_listen_host", "0.0.0.0"),
             rssh_listen_port=data.get("rssh_listen_port", 2222),

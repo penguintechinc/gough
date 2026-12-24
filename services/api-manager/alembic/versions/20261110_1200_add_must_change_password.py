@@ -17,7 +17,6 @@ by ``create_all_tables()`` after this change already has the column.
 """
 
 import sqlalchemy as sa
-
 from alembic import op
 
 revision = "20261110_1200_must_change_pw"

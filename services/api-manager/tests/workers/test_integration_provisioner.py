@@ -6,21 +6,15 @@ Per spec "PenguinTech Product Integration Matrix -> Service-account lifecycle".
 
 from __future__ import annotations
 
-import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import pytest
-
-from app.clients.vault import VaultClient, VaultKvReadResponse, VaultError
+from app.clients.vault import VaultClient, VaultError, VaultKvReadResponse
 from app.workers.integration_provisioner import (
-    Credentials,
-    CredentialMissingError,
-    IntegrationError,
-    IntegrationProvisioner,
-    ProductApiError,
     REQUIRED_SCOPES,
-    ScopeValidationResult,
+    CredentialMissingError,
+    Credentials,
+    IntegrationProvisioner,
     UnsupportedProductError,
     _check_product,
     _expiry_iso,
@@ -64,7 +58,15 @@ def sample_creds():
 class TestCheckProduct:
     def test_valid_products(self):
         """_check_product accepts supported products."""
-        for product in ["tobogganing", "squawk", "skauswatch", "waddleai", "nest", "license-server", "waddlebot"]:
+        for product in [
+            "tobogganing",
+            "squawk",
+            "skauswatch",
+            "waddleai",
+            "nest",
+            "license-server",
+            "waddlebot",
+        ]:
             _check_product(product)  # Should not raise
 
     def test_invalid_product(self):
@@ -167,9 +169,7 @@ class TestEnsureServiceAccount:
             "expires_at": _expiry_iso(),
         }
 
-        with patch(
-            "app.workers.integration_provisioner._load_endpoint"
-        ) as mock_endpoint:
+        with patch("app.workers.integration_provisioner._load_endpoint") as mock_endpoint:
             with patch("httpx.AsyncClient") as mock_client_factory:
                 mock_client = AsyncMock()
                 mock_client.post = AsyncMock(return_value=mock_response)
@@ -206,9 +206,7 @@ class TestValidateScope:
             "expires_at": _expiry_iso(),
         }
 
-        with patch(
-            "app.workers.integration_provisioner._load_endpoint"
-        ) as mock_endpoint:
+        with patch("app.workers.integration_provisioner._load_endpoint") as mock_endpoint:
             with patch("httpx.AsyncClient") as mock_client_factory:
                 mock_client = AsyncMock()
                 mock_client.post = AsyncMock(return_value=mock_response)
@@ -225,9 +223,7 @@ class TestValidateScope:
                 assert result.missing_scopes == []
 
     @pytest.mark.asyncio
-    async def test_validate_scope_missing_scope(
-        self, provisioner, vault_client, sample_creds
-    ):
+    async def test_validate_scope_missing_scope(self, provisioner, vault_client, sample_creds):
         """Validate scope with missing scope."""
         vault_client.kv_read.return_value = VaultKvReadResponse(
             data=sample_creds.to_vault(),
@@ -243,9 +239,7 @@ class TestValidateScope:
             "expires_at": _expiry_iso(),
         }
 
-        with patch(
-            "app.workers.integration_provisioner._load_endpoint"
-        ) as mock_endpoint:
+        with patch("app.workers.integration_provisioner._load_endpoint") as mock_endpoint:
             with patch("httpx.AsyncClient") as mock_client_factory:
                 mock_client = AsyncMock()
                 mock_client.post = AsyncMock(return_value=mock_response)
@@ -289,6 +283,7 @@ class TestRotateCredentials:
 
         # Setup vault reads/writes
         read_count = 0
+
         def vault_read_side_effect(path):
             nonlocal read_count
             read_count += 1
@@ -319,14 +314,10 @@ class TestRotateCredentials:
         revoke_response = MagicMock()
         revoke_response.status_code = 204
 
-        with patch(
-            "app.workers.integration_provisioner._load_endpoint"
-        ) as mock_endpoint:
+        with patch("app.workers.integration_provisioner._load_endpoint") as mock_endpoint:
             with patch("httpx.AsyncClient") as mock_client_factory:
                 mock_client = AsyncMock()
-                mock_client.post = AsyncMock(
-                    side_effect=[provision_response, validate_response]
-                )
+                mock_client.post = AsyncMock(side_effect=[provision_response, validate_response])
                 mock_client.delete = AsyncMock(return_value=revoke_response)
                 mock_client_factory.return_value = mock_client
 
@@ -374,9 +365,7 @@ class TestCompromiseResponse:
         revoke_response = MagicMock()
         revoke_response.status_code = 204
 
-        with patch(
-            "app.workers.integration_provisioner._load_endpoint"
-        ) as mock_endpoint:
+        with patch("app.workers.integration_provisioner._load_endpoint") as mock_endpoint:
             with patch("httpx.AsyncClient") as mock_client_factory:
                 mock_client = AsyncMock()
                 mock_client.post = AsyncMock(return_value=provision_response)

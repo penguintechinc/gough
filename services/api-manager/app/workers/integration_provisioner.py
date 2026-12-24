@@ -26,13 +26,12 @@ At no point is the secondary slot empty before the primary is replaced.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
-import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 
@@ -59,9 +58,7 @@ SUPPORTED_PRODUCTS: frozenset[str] = frozenset(
 REQUIRED_SCOPES: dict[str, frozenset[str]] = {
     "tobogganing": frozenset({"tobogganing.tunnel.write", "tobogganing.health.read"}),
     "squawk": frozenset({"squawk.dhcp.write", "squawk.dns.write", "squawk.health.read"}),
-    "skauswatch": frozenset(
-        {"skauswatch.spire.bundle.read", "skauswatch.spire.entry.write"}
-    ),
+    "skauswatch": frozenset({"skauswatch.spire.bundle.read", "skauswatch.spire.entry.write"}),
     "waddleai": frozenset({"waddleai.inference.invoke"}),
     "nest": frozenset({"nest.bucket.write", "nest.bucket.read"}),
     "license-server": frozenset({"license.entitlement.read"}),
@@ -101,7 +98,7 @@ class Credentials:
         return asdict(self)
 
     @classmethod
-    def from_vault(cls, product: str, data: Mapping[str, Any]) -> "Credentials":
+    def from_vault(cls, product: str, data: Mapping[str, Any]) -> Credentials:
         return cls(
             product=product,
             account_id=str(data.get("account_id", "")),
@@ -131,13 +128,11 @@ class ScopeValidationResult:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _expiry_iso(seconds: int = 90 * 24 * 60 * 60) -> str:
-    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _vault_path(cluster_id: str, product: str, slot: str) -> str:
@@ -157,6 +152,7 @@ def _check_product(product: str) -> None:
 
 # Each product is configured via env vars - the API URL and an admin bootstrap
 # token used only to mint the per-cluster service account.
+
 
 @dataclass(slots=True)
 class ProductEndpoint:
@@ -182,9 +178,7 @@ def _load_endpoint(product: str) -> ProductEndpoint:
     base = os.getenv(f"INTEGRATION_{env_key}_URL")
     token = os.getenv(f"INTEGRATION_{env_key}_ADMIN_TOKEN")
     if not base:
-        raise IntegrationError(
-            f"Missing INTEGRATION_{env_key}_URL env var for product {product}"
-        )
+        raise IntegrationError(f"Missing INTEGRATION_{env_key}_URL env var for product {product}")
     if not token:
         raise IntegrationError(
             f"Missing INTEGRATION_{env_key}_ADMIN_TOKEN env var for product {product}"
@@ -201,13 +195,13 @@ class IntegrationProvisioner:
     def __init__(
         self,
         vault_client: VaultClient,
-        cluster_id: Optional[str] = None,
-        http_client: Optional[httpx.AsyncClient] = None,
+        cluster_id: str | None = None,
+        http_client: httpx.AsyncClient | None = None,
         request_timeout_seconds: float = 10.0,
     ) -> None:
         self.vault: VaultClient = vault_client
         self.cluster_id: str = cluster_id or os.getenv("GOUGH_CLUSTER_ID", "default")
-        self._http: Optional[httpx.AsyncClient] = http_client
+        self._http: httpx.AsyncClient | None = http_client
         self._owns_http: bool = http_client is None
         self._timeout: float = request_timeout_seconds
 
@@ -223,9 +217,7 @@ class IntegrationProvisioner:
 
     # ---- credential storage ------------------------------------------------
 
-    def _read_credential(
-        self, product: str, slot: str = "primary"
-    ) -> Optional[Credentials]:
+    def _read_credential(self, product: str, slot: str = "primary") -> Credentials | None:
         path = _vault_path(self.cluster_id, product, slot)
         try:
             resp = self.vault.kv_read(path)
@@ -236,9 +228,7 @@ class IntegrationProvisioner:
             return None
         return Credentials.from_vault(product, resp.data)
 
-    def _write_credential(
-        self, product: str, creds: Credentials, slot: str = "primary"
-    ) -> None:
+    def _write_credential(self, product: str, creds: Credentials, slot: str = "primary") -> None:
         path = _vault_path(self.cluster_id, product, slot)
         self.vault.kv_write(path, creds.to_vault())
 
@@ -254,7 +244,7 @@ class IntegrationProvisioner:
     # ---- ensure_service_account -------------------------------------------
 
     async def ensure_service_account(
-        self, product: str, cluster_id: Optional[str] = None
+        self, product: str, cluster_id: str | None = None
     ) -> Credentials:
         """Return existing primary credentials or provision new ones.
 
@@ -320,7 +310,7 @@ class IntegrationProvisioner:
     # ---- validate_scope ----------------------------------------------------
 
     async def validate_scope(
-        self, product: str, credentials: Optional[Credentials] = None
+        self, product: str, credentials: Credentials | None = None
     ) -> ScopeValidationResult:
         """Call the product's introspect endpoint and verify scope.
 
@@ -334,9 +324,7 @@ class IntegrationProvisioner:
         _check_product(product)
         creds = credentials or self._read_credential(product, "primary")
         if creds is None or not creds.client_secret:
-            raise CredentialMissingError(
-                f"No primary credentials stored for {product}"
-            )
+            raise CredentialMissingError(f"No primary credentials stored for {product}")
 
         endpoint = _load_endpoint(product)
         client = await self._client()
@@ -350,9 +338,7 @@ class IntegrationProvisioner:
         except httpx.RequestError as exc:
             raise ProductApiError(f"Introspect failed for {product}: {exc}") from exc
         if resp.status_code >= 300:
-            raise ProductApiError(
-                f"Introspect HTTP {resp.status_code} for {product}: {resp.text}"
-            )
+            raise ProductApiError(f"Introspect HTTP {resp.status_code} for {product}: {resp.text}")
         data = resp.json()
         granted = list(data.get("scopes", []) or [])
         required = REQUIRED_SCOPES.get(product, frozenset())
@@ -407,9 +393,7 @@ class IntegrationProvisioner:
         # leave the system without credentials; both old and new are valid
         # until the product evicts the old account.
         if old_primary and old_primary.account_id:
-            await self._revoke_on_product(
-                product, old_primary.account_id, best_effort=True
-            )
+            await self._revoke_on_product(product, old_primary.account_id, best_effort=True)
 
         # Step 5 - clear secondary slot.
         self._delete_credential(product, slot="secondary")
@@ -446,9 +430,7 @@ class IntegrationProvisioner:
         )
         return new_creds
 
-    async def _revoke_on_product(
-        self, product: str, account_id: str, *, best_effort: bool
-    ) -> None:
+    async def _revoke_on_product(self, product: str, account_id: str, *, best_effort: bool) -> None:
         endpoint = _load_endpoint(product)
         client = await self._client()
         url = f"{endpoint.base_url}{endpoint.revoke_path(account_id)}"
@@ -460,13 +442,9 @@ class IntegrationProvisioner:
             if best_effort:
                 logger.warning("Best-effort revoke failed for %s/%s: %s", product, account_id, exc)
                 return
-            raise ProductApiError(
-                f"Revoke failed for {product}/{account_id}: {exc}"
-            ) from exc
+            raise ProductApiError(f"Revoke failed for {product}/{account_id}: {exc}") from exc
         if resp.status_code >= 300 and resp.status_code != 404:
-            msg = (
-                f"Revoke HTTP {resp.status_code} for {product}/{account_id}: {resp.text}"
-            )
+            msg = f"Revoke HTTP {resp.status_code} for {product}/{account_id}: {resp.text}"
             if best_effort:
                 logger.warning(msg)
                 return

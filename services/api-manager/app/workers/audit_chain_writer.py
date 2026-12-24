@@ -77,11 +77,11 @@ import logging
 import os
 import random
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Optional, cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from prometheus_client import Counter, Gauge
 
@@ -129,16 +129,13 @@ def _cross_tenant_scope() -> Iterator[None]:
 # -----------------------------------------------------------------------------
 
 
-def _metric(
-    factory: Any, name: str, doc: str, labels: Optional[list[str]] = None
-) -> Any:
+def _metric(factory: Any, name: str, doc: str, labels: list[str] | None = None) -> Any:
     """Return existing collector if registered, else create a new one.
 
     Prometheus client raises ``ValueError`` on duplicate registration; our worker
     can be imported from multiple call sites (tests, app, scheduled job) so we
     coalesce.
     """
-
     try:
         if labels is not None:
             return factory(name, doc, labels)
@@ -218,7 +215,7 @@ class OffsiteMirrorConfig:
     retention_days: int
     region: str = "us-east-1"
     object_prefix: str = "audit-events/"
-    sse_kms_key_id: Optional[str] = None
+    sse_kms_key_id: str | None = None
     poll_interval_seconds: float = 1.0
     max_batch_size: int = 500
     initial_backoff_seconds: float = 1.0
@@ -256,28 +253,24 @@ class AuditChainWriter:
         vault_client: Any,
         leader_lease_client: Any = None,
         *,
-        cluster_id: Optional[str] = None,
-        replica_id: Optional[str] = None,
-        signer: Optional[Callable[[bytes], bytes]] = None,
+        cluster_id: str | None = None,
+        replica_id: str | None = None,
+        signer: Callable[[bytes], bytes] | None = None,
         lease_ttl_seconds: int = leader_lease_module.DEFAULT_TTL_SECONDS,
-        nats_publisher: Optional[
-            Callable[[str, dict[str, Any]], Awaitable[None]]
-        ] = None,
-        s3_session_factory: Optional[Callable[..., Any]] = None,
+        nats_publisher: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+        s3_session_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.db_session = db_session
         self.vault_client = vault_client
         self.leader_lease_client = leader_lease_client or leader_lease_module
         self.cluster_id: str = (
-            cluster_id
-            if cluster_id is not None
-            else os.getenv("GOUGH_CLUSTER_ID", "gough-cluster")
+            cluster_id if cluster_id is not None else os.getenv("GOUGH_CLUSTER_ID", "gough-cluster")
         )
         self.replica_id = replica_id or leader_lease_module._default_holder_id()
         self.signer = signer
         self.lease_ttl_seconds = lease_ttl_seconds
         self.nats_publisher = nats_publisher
-        self._lease_handle: Optional[LeaderLeaseHandle] = None
+        self._lease_handle: LeaderLeaseHandle | None = None
         self._s3_session_factory = s3_session_factory
         self._writer = AuditEventWriter(
             db_session=db_session, cluster_id=self.cluster_id, signer=signer
@@ -289,7 +282,6 @@ class AuditChainWriter:
 
     def try_acquire_leadership(self) -> bool:
         """Attempt to claim the ``audit_chain_writer`` lease. Returns leader status."""
-
         handle = self.leader_lease_client.acquire(
             self.db_session,
             LEASE_NAME,
@@ -304,7 +296,6 @@ class AuditChainWriter:
 
     def release_leadership(self) -> bool:
         """Release the lease if we hold it."""
-
         if self._lease_handle is None:
             return False
         ok = self.leader_lease_client.release(self.db_session, self._lease_handle)
@@ -313,7 +304,6 @@ class AuditChainWriter:
 
     def is_leader(self) -> bool:
         """Whether this replica currently holds the lease (cheap, in-memory check)."""
-
         return self._lease_handle is not None
 
     # ------------------------------------------------------------------
@@ -326,14 +316,14 @@ class AuditChainWriter:
         actor_sub: str,
         action: str,
         resource_kind: str,
-        resource_id: Optional[str] = None,
-        tenant_id: Optional[str] = None,
-        actor_scope: Optional[list[str]] = None,
-        before: Optional[dict[str, Any]] = None,
-        after: Optional[dict[str, Any]] = None,
-        request_id: Optional[str] = None,
-        source_ip: Optional[str] = None,
-        user_agent: Optional[str] = None,
+        resource_id: str | None = None,
+        tenant_id: str | None = None,
+        actor_scope: list[str] | None = None,
+        before: dict[str, Any] | None = None,
+        after: dict[str, Any] | None = None,
+        request_id: str | None = None,
+        source_ip: str | None = None,
+        user_agent: str | None = None,
     ) -> AuditEvent:
         """Append an audit event under leader lease + advisory lock + SERIALIZABLE.
 
@@ -365,15 +355,12 @@ class AuditChainWriter:
         SQL, supported by MySQL/MariaDB too) and still applies. Primary
         target is Postgres; see task report for the full analysis.
         """
-
         if not self.is_leader():
             # Re-check live state: another replica may have just released and we
             # could grab leadership. We do not auto-acquire here — callers must
             # explicitly own that lifecycle (typically via a periodic worker).
             handle = self._lease_handle
-            if handle is None or not self.leader_lease_client.is_leader(
-                self.db_session, handle
-            ):
+            if handle is None or not self.leader_lease_client.is_leader(self.db_session, handle):
                 NOT_LEADER_COUNTER.inc()
                 raise NotLeaderError(
                     f"Replica {self.replica_id!r} is not the audit_chain_writer leader; "
@@ -386,9 +373,7 @@ class AuditChainWriter:
             try:
                 tx.executesql("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
             except Exception as exc:  # noqa: BLE001
-                logger.debug(
-                    "could not set SERIALIZABLE isolation: %s (continuing)", exc
-                )
+                logger.debug("could not set SERIALIZABLE isolation: %s (continuing)", exc)
 
             # Postgres advisory lock — serialises across all connections holding
             # the leader lease (single replica, but multiple threads). Lock is
@@ -429,12 +414,12 @@ class AuditChainWriter:
         retention_days: int,
         *,
         region: str = "us-east-1",
-        sse_kms_key_id: Optional[str] = None,
-        access_key_id: Optional[str] = None,
-        secret_access_key: Optional[str] = None,
-        max_iterations: Optional[int] = None,
-        stop_event: Optional[asyncio.Event] = None,
-        config_overrides: Optional[dict[str, Any]] = None,
+        sse_kms_key_id: str | None = None,
+        access_key_id: str | None = None,
+        secret_access_key: str | None = None,
+        max_iterations: int | None = None,
+        stop_event: asyncio.Event | None = None,
+        config_overrides: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Run the mirror shipper. Coroutine — call from the api-manager startup.
 
@@ -452,7 +437,6 @@ class AuditChainWriter:
         catching shipper failures and sleeping a backoff interval; the gauge
         ``gough_audit_mirror_lag_seconds`` updates on every iteration.
         """
-
         cfg = OffsiteMirrorConfig(
             s3_endpoint=s3_endpoint,
             bucket=bucket,
@@ -471,7 +455,7 @@ class AuditChainWriter:
                     setattr(cfg, k, v)
 
         stop_event = stop_event or asyncio.Event()
-        watermark: Optional[uuid.UUID] = await asyncio.to_thread(self._read_watermark)
+        watermark: uuid.UUID | None = await asyncio.to_thread(self._read_watermark)
         iterations = 0
         backoff = cfg.initial_backoff_seconds
         rows_shipped = 0
@@ -507,18 +491,16 @@ class AuditChainWriter:
                             await asyncio.wait_for(
                                 stop_event.wait(), timeout=cfg.poll_interval_seconds
                             )
-                        except asyncio.TimeoutError:
+                        except TimeoutError:
                             pass
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 MIRROR_FAILURE_COUNTER.inc()
-                logger.warning(
-                    "audit offsite mirror error (sleeping %.1fs): %s", backoff, exc
-                )
+                logger.warning("audit offsite mirror error (sleeping %.1fs): %s", backoff, exc)
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=backoff)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
                 backoff = min(cfg.max_backoff_seconds, backoff * 2 + random.random())
 
@@ -552,8 +534,7 @@ class AuditChainWriter:
         report "0 rows_checked, 0 breaks" every day instead of actually
         verifying the chain.
         """
-
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         window_since = now - since
         with _cross_tenant_scope():
             summary = verify_chain(self.db_session, since=window_since, to=now)
@@ -565,14 +546,10 @@ class AuditChainWriter:
             payload = {
                 "cluster_id": self.cluster_id,
                 "first_break_id": (
-                    str(summary.get("first_break_id"))
-                    if summary.get("first_break_id")
-                    else None
+                    str(summary.get("first_break_id")) if summary.get("first_break_id") else None
                 ),
                 "last_break_id": (
-                    str(summary.get("last_break_id"))
-                    if summary.get("last_break_id")
-                    else None
+                    str(summary.get("last_break_id")) if summary.get("last_break_id") else None
                 ),
                 "breaks": breaks,
                 "rows_checked": int(summary.get("rows_checked") or 0),
@@ -593,7 +570,7 @@ class AuditChainWriter:
     # Internals
     # ------------------------------------------------------------------
 
-    def _read_watermark(self) -> Optional[uuid.UUID]:
+    def _read_watermark(self) -> uuid.UUID | None:
         """Read ``last_shipped_id`` from a sidecar key-value row.
 
         We persist the watermark in ``audit_events_mirror_state`` if present;
@@ -602,7 +579,6 @@ class AuditChainWriter:
         object, write is a no-op). No RLS scoping needed — see module
         docstring.
         """
-
         try:
             rows = cast(
                 "list[tuple[Any, ...]]",
@@ -617,14 +593,13 @@ class AuditChainWriter:
         return None
 
     def _fetch_rows_after(
-        self, watermark: Optional[uuid.UUID], batch_size: int
+        self, watermark: uuid.UUID | None, batch_size: int
     ) -> list[dict[str, Any]]:
         """Fetch rows with id > watermark, ordered by id ASC.
 
         Cross-tenant scoped (see module docstring) — the mirror ships every
         tenant's rows, not just one.
         """
-
         if watermark is None:
             query = (
                 "SELECT id, ts, cluster_id, tenant_id, actor_sub, actor_scope, "
@@ -656,7 +631,7 @@ class AuditChainWriter:
             if isinstance(value, (bytes, bytearray, memoryview)):
                 return bytes(value).hex()
             if isinstance(value, datetime):
-                return value.astimezone(timezone.utc).isoformat()
+                return value.astimezone(UTC).isoformat()
             if isinstance(value, uuid.UUID):
                 return str(value)
             return value
@@ -672,7 +647,7 @@ class AuditChainWriter:
     ) -> None:
         body = self._row_to_object_payload(row)
         key = cfg.object_key(row["id"])
-        retain_until = datetime.now(timezone.utc) + timedelta(days=cfg.retention_days)
+        retain_until = datetime.now(UTC) + timedelta(days=cfg.retention_days)
 
         put_kwargs: dict[str, Any] = {
             "Bucket": cfg.bucket,
@@ -697,7 +672,8 @@ class AuditChainWriter:
 
     def _persist_watermark(self, row_id: uuid.UUID) -> None:
         """No RLS scoping needed — ``audit_events_mirror_state`` carries no
-        tenant_id/RLS policy (see module docstring)."""
+        tenant_id/RLS policy (see module docstring).
+        """
         try:
             # Postgres UPSERT
             self.db_session.executesql(
@@ -706,7 +682,7 @@ class AuditChainWriter:
                 "ON CONFLICT (id) DO UPDATE SET "
                 "last_shipped_id = EXCLUDED.last_shipped_id, "
                 "updated_at = EXCLUDED.updated_at",
-                {"rid": str(row_id), "ts": datetime.now(timezone.utc)},
+                {"rid": str(row_id), "ts": datetime.now(UTC)},
             )
         except Exception as exc:  # noqa: BLE001
             # Fallback for dialects without ON CONFLICT / a missing table — an
@@ -716,18 +692,17 @@ class AuditChainWriter:
                 self.db_session.executesql(
                     "UPDATE audit_events_mirror_state SET last_shipped_id = %(rid)s, "
                     "updated_at = %(ts)s WHERE id = 1",
-                    {"rid": str(row_id), "ts": datetime.now(timezone.utc)},
+                    {"rid": str(row_id), "ts": datetime.now(UTC)},
                 )
             except Exception as exc2:  # noqa: BLE001
                 logger.debug("watermark UPDATE fallback failed: %s", exc2)
 
-    def _update_lag_gauge(self, watermark: Optional[uuid.UUID]) -> None:
+    def _update_lag_gauge(self, watermark: uuid.UUID | None) -> None:
         """Update the lag gauge based on the most recent committed row's ts.
 
         Cross-tenant scoped (see module docstring) — lag is measured against
         the cluster-wide latest row, not one tenant's.
         """
-
         try:
             with _cross_tenant_scope():
                 latest_rows = cast(
@@ -741,10 +716,10 @@ class AuditChainWriter:
                     return
                 latest_ts: datetime = latest_rows[0][0]
                 if latest_ts.tzinfo is None:
-                    latest_ts = latest_ts.replace(tzinfo=timezone.utc)
+                    latest_ts = latest_ts.replace(tzinfo=UTC)
 
                 if watermark is None:
-                    lag = (datetime.now(timezone.utc) - latest_ts).total_seconds()
+                    lag = (datetime.now(UTC) - latest_ts).total_seconds()
                     MIRROR_LAG_GAUGE.set(max(lag, 0.0))
                     return
 
@@ -756,13 +731,11 @@ class AuditChainWriter:
                     ),
                 )
                 if not shipped_rows:
-                    MIRROR_LAG_GAUGE.set(
-                        (datetime.now(timezone.utc) - latest_ts).total_seconds()
-                    )
+                    MIRROR_LAG_GAUGE.set((datetime.now(UTC) - latest_ts).total_seconds())
                     return
                 shipped_ts: datetime = shipped_rows[0][0]
                 if shipped_ts.tzinfo is None:
-                    shipped_ts = shipped_ts.replace(tzinfo=timezone.utc)
+                    shipped_ts = shipped_ts.replace(tzinfo=UTC)
                 lag = (latest_ts - shipped_ts).total_seconds()
                 MIRROR_LAG_GAUGE.set(max(lag, 0.0))
         except Exception as exc:  # noqa: BLE001
@@ -771,8 +744,8 @@ class AuditChainWriter:
     def _build_s3_client_factory(
         self,
         cfg: OffsiteMirrorConfig,
-        access_key_id: Optional[str] = None,
-        secret_access_key: Optional[str] = None,
+        access_key_id: str | None = None,
+        secret_access_key: str | None = None,
     ) -> Callable[[], Any]:
         """Return a zero-arg callable that yields an async-context S3 client.
 
@@ -780,7 +753,6 @@ class AuditChainWriter:
         (e.g. ``moto`` standing up a fake S3). Production resolves to
         ``aioboto3.Session().client(...)``.
         """
-
         if self._s3_session_factory is not None:
             override = self._s3_session_factory
 
@@ -799,8 +771,7 @@ class AuditChainWriter:
 
         session = aioboto3.Session(
             aws_access_key_id=access_key_id or os.getenv("AWS_ACCESS_KEY_ID"),
-            aws_secret_access_key=secret_access_key
-            or os.getenv("AWS_SECRET_ACCESS_KEY"),
+            aws_secret_access_key=secret_access_key or os.getenv("AWS_SECRET_ACCESS_KEY"),
             region_name=cfg.region,
         )
 
@@ -811,7 +782,6 @@ class AuditChainWriter:
 
     def _publish_nats_break(self, payload: dict[str, Any]) -> bool:
         """Publish the audit_chain_break event. Returns True on emission."""
-
         if self.nats_publisher is None:
             logger.warning(
                 "audit chain break detected but no nats_publisher configured: %s",

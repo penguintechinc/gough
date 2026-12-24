@@ -27,8 +27,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable, Literal, Optional, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -38,8 +39,8 @@ logger = logging.getLogger(__name__)
 # (e.g. the FedRAMP lane). Tests that exercise the client supply a fake
 # command class via the ``command_factory`` constructor argument.
 try:  # pragma: no cover - import side-effect only
-    from pyghmi.ipmi import command as _pyghmi_command  # type: ignore
     from pyghmi.exceptions import IpmiException as _PyghmiIpmiException  # type: ignore
+    from pyghmi.ipmi import command as _pyghmi_command  # type: ignore
 except Exception:  # pragma: no cover
     _pyghmi_command = None
     _PyghmiIpmiException = Exception  # type: ignore[assignment]
@@ -119,11 +120,11 @@ class SelEntry:
     """IPMI System Event Log entry (vendor-agnostic shape)."""
 
     record_id: str
-    timestamp: Optional[str]
-    severity: Optional[str]
+    timestamp: str | None
+    severity: str | None
     message: str
-    sensor_type: Optional[str] = None
-    event_data: Optional[str] = None
+    sensor_type: str | None = None
+    event_data: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -165,12 +166,12 @@ class IpmiClient:
         vault_client: _VaultClientProto,
         node_bmc_record: _NodeBmcProto,
         *,
-        audit_writer: Optional[_AuditWriterProto] = None,
-        nats_publisher: Optional[_NatsPublisherProto] = None,
-        cluster_id: Optional[str] = None,
+        audit_writer: _AuditWriterProto | None = None,
+        nats_publisher: _NatsPublisherProto | None = None,
+        cluster_id: str | None = None,
         timeout: int = DEFAULT_TIMEOUT_SEC,
         cipher_suite: int = REQUIRED_CIPHER_SUITE,
-        command_factory: Optional[Any] = None,
+        command_factory: Any | None = None,
     ) -> None:
         if not endpoint:
             raise ValueError("endpoint is required")
@@ -192,7 +193,7 @@ class IpmiClient:
         self._timeout = timeout
         self._cipher_suite = cipher_suite
         self._command_factory = command_factory or _pyghmi_command and _pyghmi_command.Command  # type: ignore[truthy-function]
-        self._command: Optional[Any] = None
+        self._command: Any | None = None
 
     # ------------------------------------------------------------------
     # Vault credential resolution (same contract as redfish.py)
@@ -212,9 +213,7 @@ class IpmiClient:
         if data is None and isinstance(resp, dict):
             data = resp.get("data")
         if not isinstance(data, dict) or field_name not in data:
-            raise BMCAuthFailure(
-                f"Vault KV path {path!r} missing field {field_name!r}"
-            )
+            raise BMCAuthFailure(f"Vault KV path {path!r} missing field {field_name!r}")
         value = data[field_name]
         if not isinstance(value, str) or not value:
             raise BMCAuthFailure(f"Vault credential at {ref!r} is empty")
@@ -226,9 +225,7 @@ class IpmiClient:
 
     def _open(self, username: str, password: str) -> Any:
         if self._command_factory is None:
-            raise BMCUnreachable(
-                "pyghmi is not installed and no command_factory was supplied"
-            )
+            raise BMCUnreachable("pyghmi is not installed and no command_factory was supplied")
         try:
             cmd = self._command_factory(
                 bmc=self._host,
@@ -246,7 +243,9 @@ class IpmiClient:
                 raise BMCAuthFailure(str(exc)) from exc
             raise BMCUnreachable(str(exc)) from exc
         except OSError as exc:
-            raise BMCUnreachable(f"IPMI session to {self._host}:{self._port} failed: {exc}") from exc
+            raise BMCUnreachable(
+                f"IPMI session to {self._host}:{self._port} failed: {exc}"
+            ) from exc
 
         # Enforce cipher suite at the session level. pyghmi exposes the
         # negotiated cipher via ``cmd.ipmi_session.cipher_suite``; we tolerate
@@ -275,8 +274,8 @@ class IpmiClient:
         self,
         action: str,
         *,
-        before: Optional[dict[str, Any]] = None,
-        after: Optional[dict[str, Any]] = None,
+        before: dict[str, Any] | None = None,
+        after: dict[str, Any] | None = None,
     ) -> None:
         if self._audit is None:
             return
@@ -423,7 +422,7 @@ class IpmiClient:
         finally:
             self._command = None
 
-    def __enter__(self) -> "IpmiClient":
+    def __enter__(self) -> IpmiClient:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -457,7 +456,7 @@ def _parse_endpoint(endpoint: str) -> tuple[str, int]:
     return host, port
 
 
-def _negotiated_cipher(cmd: Any) -> Optional[int]:
+def _negotiated_cipher(cmd: Any) -> int | None:
     session = getattr(cmd, "ipmi_session", None)
     if session is None:
         return None
@@ -486,7 +485,7 @@ def _coerce_iterable(obj: Any) -> Iterable[dict[str, Any]]:
     return ()
 
 
-def _stringify(value: Any) -> Optional[str]:
+def _stringify(value: Any) -> str | None:
     if value is None:
         return None
     if isinstance(value, str):

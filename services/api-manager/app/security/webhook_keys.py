@@ -16,12 +16,10 @@ window per the cryptographic algorithm defaults in the platform spec.
 from __future__ import annotations
 
 import base64
-import dataclasses
 import datetime as _dt
-import os
 import secrets
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional
+from typing import Any
 
 # Public valid signing modes -- mirrored in app/api/webhooks.py.
 HMAC_SHA256: str = "hmac_sha256"
@@ -45,7 +43,7 @@ def _b64url(data: bytes) -> str:
 
 
 def _now() -> _dt.datetime:
-    return _dt.datetime.now(_dt.timezone.utc)
+    return _dt.datetime.now(_dt.UTC)
 
 
 @dataclass(slots=True, frozen=True)
@@ -177,7 +175,7 @@ class WebhookKeyManager:
         )
         return KeyId(tenant_id=tenant_id, mode=HMAC_SHA256, kid=kid, created_at=created)
 
-    def _read_active_hmac(self, tenant_id: str) -> Optional[KeyId]:
+    def _read_active_hmac(self, tenant_id: str) -> KeyId | None:
         try:
             resp = self._vault.secrets.kv.v2.read_secret_version(
                 path=f"{_KV_HMAC_PREFIX}/{tenant_id}/_active",
@@ -318,13 +316,13 @@ class WebhookKeyManager:
     # JWKS conversion
     # ------------------------------------------------------------------
     @staticmethod
-    def _public_pem_to_jwk(
-        public_pem: str, mode: str, kid: str
-    ) -> Optional[dict[str, str]]:
+    def _public_pem_to_jwk(public_pem: str, mode: str, kid: str) -> dict[str, str] | None:
         try:
             from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.asymmetric import (
                 ec as _ec,
+            )
+            from cryptography.hazmat.primitives.asymmetric import (
                 ed25519 as _ed25519,
             )
         except Exception:  # pragma: no cover - cryptography is required

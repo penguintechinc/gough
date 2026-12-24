@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -30,13 +30,10 @@ from ..middleware import auth_required
 from ..models import get_db
 from ..security.scope_enforcement import require_scopes
 from ..security.tenant import (
-    TenantClaimMissingError,
     extract_tenant_from_jwt,
 )
 from ..security.webhook_keys import (
-    ECDSA_P256_SHA256,
     ED25519,
-    HMAC_SHA256,
     VALID_MODES,
     WebhookKeyManager,
 )
@@ -122,7 +119,8 @@ def _validate_event_filter(value: Any) -> tuple[bool, str, list[str]]:
 
 def _validate_retry_policy(value: Any) -> tuple[bool, str, dict]:
     """Spec retries are server-mandated; ``retry_policy`` only carries the
-    ``mode`` ("standard"|"none") plus optional ``max_attempts`` cap."""
+    ``mode`` ("standard"|"none") plus optional ``max_attempts`` cap.
+    """
     if value is None:
         return True, "", {"mode": "standard"}
     if not isinstance(value, dict):
@@ -205,14 +203,7 @@ async def create_webhook():
     signing_mode = body.get("signing_mode", DEFAULT_SIGNING_MODE)
     if signing_mode not in VALID_MODES:
         return (
-            jsonify(
-                {
-                    "error": (
-                        f"signing_mode must be one of "
-                        f"{sorted(VALID_MODES)}"
-                    )
-                }
-            ),
+            jsonify({"error": (f"signing_mode must be one of {sorted(VALID_MODES)}")}),
             400,
         )
 
@@ -242,7 +233,7 @@ async def create_webhook():
     # create_webhook always violated the NOT NULL constraint against real
     # Postgres before this conversion -- fixed here since it's an
     # unambiguous, in-file, one-line correction, not a schema guess.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     db = get_db()
 
     # Regression: gh-22. Insert + the post-insert refetch is one unit of
@@ -304,9 +295,11 @@ async def test_webhook(webhook_id: str):
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     def _fetch() -> Any:
-        return db(
-            (db.webhook_endpoints.id == wid) & (db.webhook_endpoints.tenant_id == tenant_id)
-        ).select().first()
+        return (
+            db((db.webhook_endpoints.id == wid) & (db.webhook_endpoints.tenant_id == tenant_id))
+            .select()
+            .first()
+        )
 
     row = await run_db(_fetch)
     if row is None:

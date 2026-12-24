@@ -11,19 +11,18 @@ from __future__ import annotations
 
 import base64
 import datetime as _dt
-from unittest.mock import patch
 
 import pytest
-
 from app.security.webhook_keys import (
     ECDSA_P256_SHA256,
     ED25519,
     GRACE_PERIOD_DAYS,
     HMAC_SHA256,
-    KeyId,
     VALID_MODES,
+    KeyId,
     WebhookKeyManager,
 )
+
 from tests._webhook_fakes import FakeVaultClient
 
 
@@ -141,10 +140,7 @@ class TestJWKS:
         mgr.rotate("acme", ED25519)
         # Manually backdate v1 past the grace cutoff.
         key = vault.secrets.transit.keys["acme/webhook-ed25519"]
-        old = (
-            _dt.datetime.now(_dt.timezone.utc)
-            - _dt.timedelta(days=GRACE_PERIOD_DAYS + 1)
-        ).isoformat()
+        old = (_dt.datetime.now(_dt.UTC) - _dt.timedelta(days=GRACE_PERIOD_DAYS + 1)).isoformat()
         key.versions[1].creation_time = old
         jwks = mgr.get_jwks("acme")
         kids = [k["kid"] for k in jwks["keys"]]
@@ -156,9 +152,7 @@ class TestJWKS:
 
 
 class TestHMAC:
-    def test_create_and_get_secret(
-        self, mgr: WebhookKeyManager, vault: FakeVaultClient
-    ) -> None:
+    def test_create_and_get_secret(self, mgr: WebhookKeyManager, vault: FakeVaultClient) -> None:
         kid = mgr.ensure_keys_for_tenant("acme", HMAC_SHA256)
         secret = mgr.get_hmac_secret("acme", kid.kid)
         assert isinstance(secret, bytes)
@@ -188,7 +182,7 @@ class TestKeyIdHelpers:
             tenant_id="acme",
             mode=ED25519,
             kid="ed25519-v1",
-            created_at=_dt.datetime.now(_dt.timezone.utc),
+            created_at=_dt.datetime.now(_dt.UTC),
         )
         assert kid.vault_key_name() == "acme/webhook-ed25519"
         assert kid.kv_path() == "gough/webhooks/hmac/acme/ed25519-v1"

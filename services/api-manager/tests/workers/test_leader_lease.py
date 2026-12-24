@@ -11,12 +11,9 @@ from __future__ import annotations
 
 import os
 import threading
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from penguin_dal import DB
-
 from app.workers import leader_lease as ll
 from app.workers.leader_lease import (
     LeaderLeaseHandle,
@@ -27,7 +24,7 @@ from app.workers.leader_lease import (
     renew,
     wait_for_leader,
 )
-
+from penguin_dal import DB
 
 # ---------------------------------------------------------------------------
 # Pure helper — no DB.
@@ -72,7 +69,7 @@ def test_acquire_rejects_when_other_holder_active(pg_db: DB) -> None:
 
 
 def test_acquire_takes_over_after_expiry(pg_db: DB) -> None:
-    past = datetime.now(timezone.utc) - timedelta(minutes=5)
+    past = datetime.now(UTC) - timedelta(minutes=5)
     pg_db.executesql(
         "INSERT INTO leader_leases (lease_name, holder_id, acquired_at, expires_at, version) "
         "VALUES (%(name)s, %(holder)s, %(acquired)s, %(expires)s, %(version)s)",
@@ -166,7 +163,7 @@ def test_is_leader_false_when_expired(pg_db: DB) -> None:
     assert h is not None
     pg_db.executesql(
         "UPDATE leader_leases SET expires_at = %(expires)s WHERE lease_name = %(name)s",
-        {"expires": datetime.now(timezone.utc) - timedelta(seconds=1), "name": "lease"},
+        {"expires": datetime.now(UTC) - timedelta(seconds=1), "name": "lease"},
     )
     assert is_leader(pg_db, h) is False
 
@@ -176,8 +173,8 @@ def test_is_leader_false_for_missing_lease(pg_db: DB) -> None:
         lease_name="never-created",
         holder_id="A",
         ttl_seconds=60,
-        acquired_at=datetime.now(timezone.utc),
-        expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+        acquired_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC) + timedelta(seconds=60),
         version=1,
     )
     assert is_leader(pg_db, fake_handle) is False
@@ -204,7 +201,7 @@ def test_concurrent_acquirers_only_one_wins(pg_db: DB) -> None:
     """
 
     barrier = threading.Barrier(10)
-    results: list[Optional[LeaderLeaseHandle]] = []
+    results: list[LeaderLeaseHandle | None] = []
     lock = threading.Lock()
 
     def worker(name: str) -> None:
@@ -233,7 +230,7 @@ def test_concurrent_cas_on_expired_lease_only_one_wins(pg_db: DB) -> None:
     """Same proof, but racing to steal an already-expired lease (CAS on an
     existing row, not the INSERT-race path)."""
 
-    past = datetime.now(timezone.utc) - timedelta(minutes=5)
+    past = datetime.now(UTC) - timedelta(minutes=5)
     pg_db.executesql(
         "INSERT INTO leader_leases (lease_name, holder_id, acquired_at, expires_at, version) "
         "VALUES (%(name)s, %(holder)s, %(acquired)s, %(expires)s, %(version)s)",
@@ -247,7 +244,7 @@ def test_concurrent_cas_on_expired_lease_only_one_wins(pg_db: DB) -> None:
     )
 
     barrier = threading.Barrier(10)
-    results: list[Optional[LeaderLeaseHandle]] = []
+    results: list[LeaderLeaseHandle | None] = []
     lock = threading.Lock()
 
     def worker(name: str) -> None:
@@ -256,9 +253,7 @@ def test_concurrent_cas_on_expired_lease_only_one_wins(pg_db: DB) -> None:
         with lock:
             results.append(h)
 
-    threads = [
-        threading.Thread(target=worker, args=(f"replica-{i}",)) for i in range(10)
-    ]
+    threads = [threading.Thread(target=worker, args=(f"replica-{i}",)) for i in range(10)]
     for t in threads:
         t.start()
     for t in threads:

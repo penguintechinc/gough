@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
@@ -34,11 +33,13 @@ def agents_app(monkeypatch):
 
     # Preserve module in sys.modules before reload
     import sys
+
     if "app.api.agents" in sys.modules:
         monkeypatch.setitem(sys.modules, "app.api.agents", sys.modules["app.api.agents"])
 
     # Reload to apply decorator bypasses
     import app.api.agents as agents_mod
+
     agents_mod = importlib.reload(agents_mod)
 
     # Create mock DB with proper integer IDs for Python 3.14 compatibility

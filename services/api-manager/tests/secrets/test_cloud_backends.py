@@ -1,15 +1,14 @@
 """Tests for cloud backend secrets managers."""
 
 import json
-import pytest
-from unittest.mock import MagicMock, patch, AsyncMock
+from unittest.mock import MagicMock
 
+import pytest
 from app.secrets.aws_secrets import AWSSecretsManager
-from app.secrets.gcp_secrets import GCPSecretsManager
 from app.secrets.azure_keyvault import AzureKeyVaultSecretsManager
-from app.secrets.vault import VaultSecretsManager
+from app.secrets.gcp_secrets import GCPSecretsManager
 from app.secrets.infisical import InfisicalSecretsManager
-from app.secrets.base import SecretNotFoundError, SecretsManagerError
+from app.secrets.vault import VaultSecretsManager
 
 
 class TestAWSSecretsManager:
@@ -158,7 +157,9 @@ class TestVaultSecretsManager:
         mock_current_app.config["VAULT_TOKEN"] = "token"
         manager._client = MagicMock()
         manager._client.is_authenticated = MagicMock(return_value=True)
-        manager._client.secrets.kv.v2.read_secret_version.return_value = {"data": {"data": {"k": "v"}}}
+        manager._client.secrets.kv.v2.read_secret_version.return_value = {
+            "data": {"data": {"k": "v"}}
+        }
         result = await manager.get_secret("p")
         assert result == {"k": "v"}
 

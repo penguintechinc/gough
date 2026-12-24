@@ -83,10 +83,10 @@ import secrets
 import threading as _threading
 import time
 import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from collections.abc import Iterator
-from datetime import datetime, timezone
-from typing import Any, Callable, Optional, cast
+from datetime import UTC, datetime
+from typing import Any, cast
 
 from pydantic import BaseModel
 
@@ -157,20 +157,20 @@ class AuditEvent(BaseModel):
     id: uuid.UUID
     ts: datetime
     cluster_id: str
-    tenant_id: Optional[str] = None
+    tenant_id: str | None = None
     actor_sub: str
     actor_scope: list[str]
     action: str
     resource_kind: str
-    resource_id: Optional[str] = None
-    before_json: Optional[dict[str, Any]] = None
-    after_json: Optional[dict[str, Any]] = None
-    request_id: Optional[str] = None
-    source_ip: Optional[str] = None
-    user_agent: Optional[str] = None
+    resource_id: str | None = None
+    before_json: dict[str, Any] | None = None
+    after_json: dict[str, Any] | None = None
+    request_id: str | None = None
+    source_ip: str | None = None
+    user_agent: str | None = None
     prev_hash: bytes
     hash: bytes
-    signature: Optional[bytes] = None
+    signature: bytes | None = None
 
 
 @contextmanager
@@ -218,7 +218,7 @@ class AuditEventWriter:
         self,
         db_session: Any,
         cluster_id: str,
-        signer: Optional[Callable[[bytes], bytes]] = None,
+        signer: Callable[[bytes], bytes] | None = None,
     ) -> None:
         """Initialize writer. signer: optional Vault-transit Ed25519 signer.
 
@@ -232,18 +232,18 @@ class AuditEventWriter:
     def append(
         self,
         *,
-        tx: Optional[Any] = None,
+        tx: Any | None = None,
         actor_sub: str,
         action: str,
         resource_kind: str,
-        resource_id: Optional[str] = None,
-        tenant_id: Optional[str] = None,
-        actor_scope: Optional[list[str]] = None,
-        before: Optional[dict[str, Any]] = None,
-        after: Optional[dict[str, Any]] = None,
-        request_id: Optional[str] = None,
-        source_ip: Optional[str] = None,
-        user_agent: Optional[str] = None,
+        resource_id: str | None = None,
+        tenant_id: str | None = None,
+        actor_scope: list[str] | None = None,
+        before: dict[str, Any] | None = None,
+        after: dict[str, Any] | None = None,
+        request_id: str | None = None,
+        source_ip: str | None = None,
+        user_agent: str | None = None,
     ) -> AuditEvent:
         """Append audit event; fetch latest hash; compute chain hash; optionally sign.
 
@@ -300,28 +300,26 @@ class AuditEventWriter:
         actor_sub: str,
         action: str,
         resource_kind: str,
-        resource_id: Optional[str],
-        tenant_id: Optional[str],
-        actor_scope: Optional[list[str]],
-        before: Optional[dict[str, Any]],
-        after: Optional[dict[str, Any]],
-        request_id: Optional[str],
-        source_ip: Optional[str],
-        user_agent: Optional[str],
+        resource_id: str | None,
+        tenant_id: str | None,
+        actor_scope: list[str] | None,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+        request_id: str | None,
+        source_ip: str | None,
+        user_agent: str | None,
     ) -> AuditEvent:
         actor_scope = actor_scope or []
 
         prev_rows = cast(
             "list[tuple[Any, ...]]",
-            tx.executesql(
-                "SELECT hash FROM audit_events ORDER BY ts DESC, id DESC LIMIT 1"
-            ),
+            tx.executesql("SELECT hash FROM audit_events ORDER BY ts DESC, id DESC LIMIT 1"),
         )
         prev_hash_raw = prev_rows[0][0] if prev_rows else None
         prev_hash = _as_bytes32(prev_hash_raw, ZERO_HASH)
 
         event_id = generate_uuidv7()
-        ts_utc = datetime.now(timezone.utc)
+        ts_utc = datetime.now(UTC)
 
         record_fields = {
             "id": str(event_id),
@@ -399,8 +397,8 @@ class AuditEventWriter:
 
 def verify_chain(
     db: Any,
-    since: Optional[datetime] = None,
-    to: Optional[datetime] = None,
+    since: datetime | None = None,
+    to: datetime | None = None,
 ) -> dict[str, Any]:
     """Verify chain integrity: recompute hashes, detect breaks.
 
@@ -442,8 +440,8 @@ def verify_chain(
 
     rows_checked = 0
     breaks = 0
-    first_break_id: Optional[Any] = None
-    last_break_id: Optional[Any] = None
+    first_break_id: Any | None = None
+    last_break_id: Any | None = None
 
     for row in rows:
         (
@@ -527,7 +525,7 @@ def insert_genesis_row(db: Any, cluster_id: str) -> AuditEvent:
             existing_hash = _as_bytes32(rows[0][0], ZERO_HASH)
             return AuditEvent(
                 id=GENESIS_ID,
-                ts=datetime.now(timezone.utc),
+                ts=datetime.now(UTC),
                 cluster_id=cluster_id,
                 actor_sub="system",
                 actor_scope=["system:admin"],
@@ -552,7 +550,7 @@ def insert_genesis_row(db: Any, cluster_id: str) -> AuditEvent:
             """,
             {
                 "id": str(GENESIS_ID),
-                "ts": datetime.now(timezone.utc),
+                "ts": datetime.now(UTC),
                 "cluster_id": cluster_id,
                 "actor_sub": "system",
                 "actor_scope": json.dumps(["system:admin"]),
@@ -565,7 +563,7 @@ def insert_genesis_row(db: Any, cluster_id: str) -> AuditEvent:
 
         return AuditEvent(
             id=GENESIS_ID,
-            ts=datetime.now(timezone.utc),
+            ts=datetime.now(UTC),
             cluster_id=cluster_id,
             actor_sub="system",
             actor_scope=["system:admin"],

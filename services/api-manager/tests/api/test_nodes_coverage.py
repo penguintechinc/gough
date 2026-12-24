@@ -15,13 +15,10 @@ import importlib
 import json
 import threading
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Fixtures (copy from test_nodes.py with minimal overlap)
@@ -161,7 +158,7 @@ def dal(tmp_path, monkeypatch):
 @pytest.fixture()
 def seed_nodes_varied(dal):
     """Seed 10 nodes with varied states, tags, and tenants."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_ids = []
 
     specs = [
@@ -331,9 +328,7 @@ def nodes_app_super_admin(dal, monkeypatch):
                 "scope": "gough.cluster.admin",
             },
         }
-        g.tenant_context = SimpleNamespace(
-            tenant_id="acme", cross_tenant=True
-        )
+        g.tenant_context = SimpleNamespace(tenant_id="acme", cross_tenant=True)
 
     return application
 
@@ -356,14 +351,10 @@ async def test_list_nodes_filter_by_single_state(nodes_app_regular_user, seed_no
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_filter_by_multiple_states(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_filter_by_multiple_states(nodes_app_regular_user, seed_nodes_varied):
     """Test filtering by multiple states (OR logic)."""
     async with nodes_app_regular_user.test_client() as client:
-        resp = await client.get(
-        "/api/v1/nodes/?state=probed&state=ready&state=new"
-    )
+        resp = await client.get("/api/v1/nodes/?state=probed&state=ready&state=new")
     assert resp.status_code == 200
     data = await _json(resp)
     # Should have probed + ready + new nodes in 'acme'
@@ -372,9 +363,7 @@ async def test_list_nodes_filter_by_multiple_states(
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_filter_by_invalid_state(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_filter_by_invalid_state(nodes_app_regular_user, seed_nodes_varied):
     """Test that invalid state returns 422 (validation_failed)."""
     async with nodes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/nodes/?state=invalid_state_xyz")
@@ -392,9 +381,7 @@ async def test_list_nodes_filter_by_tags(nodes_app_regular_user, seed_nodes_vari
     """Test filtering by hardware tags (AND logic across multiple tags)."""
     client = nodes_app_regular_user.test_client()
     # Only node-ready-1 has both cpu:cores:16 and mem:total-gb:64
-    resp = await client.get(
-        "/api/v1/nodes/?tag=cpu:cores:16&tag=mem:total-gb:64"
-    )
+    resp = await client.get("/api/v1/nodes/?tag=cpu:cores:16&tag=mem:total-gb:64")
     assert resp.status_code == 200
     data = await _json(resp)
     assert len(data["data"]["nodes"]) == 1
@@ -406,9 +393,7 @@ async def test_list_nodes_filter_by_tags(nodes_app_regular_user, seed_nodes_vari
     strict=False,
     reason="Tag filtering uses contains([tag]) which doesn't match in penguin-dal; needs API fix",
 )
-async def test_list_nodes_filter_by_single_tag(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_filter_by_single_tag(nodes_app_regular_user, seed_nodes_varied):
     """Test filtering by single hardware tag."""
     client = nodes_app_regular_user.test_client()
     # Multiple nodes have cpu:cores:8
@@ -419,9 +404,7 @@ async def test_list_nodes_filter_by_single_tag(
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_filter_by_name_contains(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_filter_by_name_contains(nodes_app_regular_user, seed_nodes_varied):
     """Test case-insensitive name substring matching."""
     async with nodes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/nodes/?name_contains=special")
@@ -447,9 +430,7 @@ async def test_list_nodes_filter_by_name_case_insensitive(
 async def test_list_nodes_combined_filters(nodes_app_regular_user, seed_nodes_varied):
     """Test combining state + tag filters."""
     async with nodes_app_regular_user.test_client() as client:
-        resp = await client.get(
-        "/api/v1/nodes/?state=ready&state=probed&tag=cpu:cores:8"
-    )
+        resp = await client.get("/api/v1/nodes/?state=ready&state=probed&tag=cpu:cores:8")
     assert resp.status_code == 200
     data = await _json(resp)
     valid_states = {"ready", "probed"}
@@ -462,9 +443,7 @@ async def test_list_nodes_combined_filters(nodes_app_regular_user, seed_nodes_va
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_pagination_page_size_invalid(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_pagination_page_size_invalid(nodes_app_regular_user, seed_nodes_varied):
     """Test that non-integer page_size returns 422 (validation_failed)."""
     async with nodes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/nodes/?page_size=not_a_number")
@@ -474,9 +453,7 @@ async def test_list_nodes_pagination_page_size_invalid(
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_pagination_page_size_zero(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_pagination_page_size_zero(nodes_app_regular_user, seed_nodes_varied):
     """Test that page_size=0 defaults to DEFAULT_PAGE_SIZE."""
     async with nodes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/nodes/?page_size=0")
@@ -510,9 +487,7 @@ async def test_list_nodes_cursor_invalid(nodes_app_regular_user, seed_nodes_vari
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_cursor_pagination_next_page(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_cursor_pagination_next_page(nodes_app_regular_user, seed_nodes_varied):
     """Test cursor-based pagination (fetch first page, then next via cursor)."""
     client = nodes_app_regular_user.test_client()
 
@@ -602,7 +577,7 @@ async def test_get_node_not_found(nodes_app_regular_user, seed_nodes_varied):
 async def test_get_node_cross_tenant_forbidden(nodes_app_regular_user, dal):
     """Test that user cannot access another tenant's node."""
     # Seed a node in beta-corp
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_id = int(
         dal.nodes.insert(
             tenant_id="beta-corp",
@@ -628,9 +603,7 @@ async def test_get_node_cross_tenant_forbidden(nodes_app_regular_user, dal):
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_db_error_returns_500(
-    nodes_app_regular_user, dal, monkeypatch
-):
+async def test_list_nodes_db_error_returns_500(nodes_app_regular_user, dal, monkeypatch):
     """Test that DB errors during query are caught and return 500."""
     import app.api.nodes as nodes_mod
 
@@ -679,9 +652,7 @@ async def test_list_nodes_empty_results_no_matching_filter(
 
 
 @pytest.mark.asyncio
-async def test_list_nodes_empty_results_with_name_filter(
-    nodes_app_regular_user, seed_nodes_varied
-):
+async def test_list_nodes_empty_results_with_name_filter(nodes_app_regular_user, seed_nodes_varied):
     """Test name filter that returns no results."""
     async with nodes_app_regular_user.test_client() as client:
         resp = await client.get("/api/v1/nodes/?name_contains=nonexistent_name_xyz")

@@ -401,9 +401,7 @@ async def test_post_primary_frontend_switch_to_anycast_flag_off_is_blocked(clien
 
 
 @pytest.mark.asyncio
-async def test_post_primary_frontend_switch_to_anycast_flag_on_success(
-    client, monkeypatch
-):
+async def test_post_primary_frontend_switch_to_anycast_flag_on_success(client, monkeypatch):
     """Flag-ON real path: anycast switch advertises the VIP via BGP.
 
     Every primary node's announce succeeding reports overall success. Mocks
@@ -423,9 +421,7 @@ async def test_post_primary_frontend_switch_to_anycast_flag_on_success(
     async def fake_update_endpoint(new_endpoint: str, node_ids: list) -> dict:
         return {nid: {"success": True, "error": None} for nid in node_ids}
 
-    async def fake_advertise(
-        vip: str, node_ids: list, *, action: str = "advertise"
-    ) -> dict:
+    async def fake_advertise(vip: str, node_ids: list, *, action: str = "advertise") -> dict:
         calls.append({"vip": vip, "node_ids": list(node_ids), "action": action})
         # Real shape: dict[node_id] -> {"success": bool, ...}. Node IDs here
         # are synthetic (the test DB seeds no state="primary" nodes) --
@@ -465,9 +461,7 @@ async def test_post_primary_frontend_switch_to_anycast_flag_on_success(
 
 
 @pytest.mark.asyncio
-async def test_post_primary_frontend_switch_to_anycast_partial_bgp_failure(
-    client, monkeypatch
-):
+async def test_post_primary_frontend_switch_to_anycast_partial_bgp_failure(client, monkeypatch):
     """Flag-ON real path: a node failing to advertise fails the whole switch.
 
     Reports which node(s) failed. Mirrors ``_update_endpoint_on_nodes``'s
@@ -483,9 +477,7 @@ async def test_post_primary_frontend_switch_to_anycast_partial_bgp_failure(
     async def fake_update_endpoint(new_endpoint: str, node_ids: list) -> dict:
         return {nid: {"success": True, "error": None} for nid in node_ids}
 
-    async def fake_advertise(
-        vip: str, node_ids: list, *, action: str = "advertise"
-    ) -> dict:
+    async def fake_advertise(vip: str, node_ids: list, *, action: str = "advertise") -> dict:
         return {
             101: {"success": True, "error": None},
             102: {"success": False, "error": "BGP peer unreachable: timeout"},
@@ -542,9 +534,7 @@ async def test_post_primary_frontend_switch_to_anycast_flag_on_missing_endpoint(
 
 
 @pytest.mark.asyncio
-async def test_post_primary_frontend_switch_to_anycast_flag_on_invalid_vip(
-    client, monkeypatch
-):
+async def test_post_primary_frontend_switch_to_anycast_flag_on_invalid_vip(client, monkeypatch):
     """Flag-ON: a non-IP new_endpoint VIP is rejected before the gRPC call.
 
     There is no live-reachability check possible for a VIP that isn't

@@ -43,9 +43,7 @@ KNOWN_DEFAULTS = [
 ]
 
 
-def _make_config(
-    base: type[Config] = ProductionConfig, **overrides: Any
-) -> type[Config]:
+def _make_config(base: type[Config] = ProductionConfig, **overrides: Any) -> type[Config]:
     """Build a config subclass with strong defaults, then apply overrides.
 
     Every required secret starts strong so each test isolates exactly one
@@ -100,9 +98,7 @@ class TestValidatorRejects:
     def test_jwt_secret_known_default(self) -> None:
         """JWT_SECRET_KEY (defaults to SECRET_KEY) is also checked."""
         with pytest.raises(_error_type(), match="JWT_SECRET_KEY"):
-            _validate(
-                _make_config(JWT_SECRET_KEY="dev-secret-key-change-in-production")
-            )
+            _validate(_make_config(JWT_SECRET_KEY="dev-secret-key-change-in-production"))
 
     @pytest.mark.parametrize("var", ["SECRET_KEY", "SECURITY_PASSWORD_SALT"])
     def test_short_key_rejected(self, var: str) -> None:
@@ -133,9 +129,7 @@ class TestValidatorRejects:
 
     def test_all_problems_reported_together(self) -> None:
         """Every failing variable is listed in a single error."""
-        cfg = _make_config(
-            SECRET_KEY="", SECURITY_PASSWORD_SALT="changeme", DB_PASS=None
-        )
+        cfg = _make_config(SECRET_KEY="", SECURITY_PASSWORD_SALT="changeme", DB_PASS=None)
         with pytest.raises(_error_type()) as exc:
             _validate(cfg)
         msg = str(exc.value)
@@ -206,9 +200,7 @@ class TestAppStartup:
             {"REDIS_URL": "redis://redis:6379/0"},
         ],
     )
-    async def test_create_app_refuses_weak_secret(
-        self, override: dict[str, Any]
-    ) -> None:
+    async def test_create_app_refuses_weak_secret(self, override: dict[str, Any]) -> None:
         """create_app raises before building the app when any required secret is weak."""
         from app import create_app
 
@@ -220,9 +212,7 @@ class TestAppStartup:
         """create_app returns an app when every required secret is strong."""
         from app import create_app
 
-        app = await create_app(
-            _make_config(base=TestingConfig, DB_TYPE="sqlite", DB_PASS=None)
-        )
+        app = await create_app(_make_config(base=TestingConfig, DB_TYPE="sqlite", DB_PASS=None))
         assert app is not None
         assert app.config["SECRET_KEY"] == STRONG_KEY
 

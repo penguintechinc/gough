@@ -14,31 +14,24 @@ Focus areas:
 
 from __future__ import annotations
 
-import json
-import secrets
-from datetime import datetime, timezone
 from typing import Any
-from unittest.mock import MagicMock, patch, AsyncMock, call
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from quart import g
-
 from app.api import ipxe as ipxe_module
 from app.api.ipxe import (
-    _normalize_mac,
-    _find_node_or_machine_by_mac,
-    _register_bootstrap_nonce,
-    _mint_bootstrap_jwt,
-    _render_helper_ipxe_script,
-    _render_deploy_ipxe_script,
-    _detect_firmware_from_query,
-    _primary_base_url,
     _client_source_ip,
+    _detect_firmware_from_query,
+    _find_node_or_machine_by_mac,
+    _mint_bootstrap_jwt,
+    _normalize_mac,
+    _primary_base_url,
     _rate_limit_ipxe_script,
+    _register_bootstrap_nonce,
+    _render_deploy_ipxe_script,
+    _render_helper_ipxe_script,
     _scope_required,
-    _RateLimiter,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -242,7 +235,9 @@ class TestRegisterBootstrapNonce:
 
     @pytest.mark.asyncio
     @patch("app.api.ipxe.get_db")
-    async def test_register_nonce_via_db_fallback(self, mock_get_db: MagicMock, quart_app: Any) -> None:
+    async def test_register_nonce_via_db_fallback(
+        self, mock_get_db: MagicMock, quart_app: Any
+    ) -> None:
         """Test nonce registration via database fallback."""
         async with quart_app.app_context():
             quart_app.redis_client = None  # Disable Redis
@@ -256,7 +251,9 @@ class TestRegisterBootstrapNonce:
 
     @pytest.mark.asyncio
     @patch("app.api.ipxe.get_db")
-    async def test_register_nonce_no_store_raises_error(self, mock_get_db: MagicMock, quart_app: Any) -> None:
+    async def test_register_nonce_no_store_raises_error(
+        self, mock_get_db: MagicMock, quart_app: Any
+    ) -> None:
         """Test error when neither Redis nor DB available."""
         async with quart_app.app_context():
             quart_app.redis_client = None
@@ -314,10 +311,7 @@ class TestMintBootstrapJWT:
             mock_encode.return_value = "encoded-token"
 
             token, nonce = _mint_bootstrap_jwt(
-                "aa:bb:cc:dd:ee:ff",
-                phase="deploy",
-                dmi_uuid_hint="dmi-uuid-123",
-                ttl_seconds=7200
+                "aa:bb:cc:dd:ee:ff", phase="deploy", dmi_uuid_hint="dmi-uuid-123", ttl_seconds=7200
             )
 
             # Verify jwt.encode was called with proper payload
@@ -348,7 +342,9 @@ class TestMintBootstrapJWT:
 
     @pytest.mark.asyncio
     @patch("app.api.ipxe.jwt.encode")
-    async def test_mint_jwt_vault_fallback_on_error(self, mock_encode: MagicMock, quart_app: Any) -> None:
+    async def test_mint_jwt_vault_fallback_on_error(
+        self, mock_encode: MagicMock, quart_app: Any
+    ) -> None:
         """Test fallback to HS256 when Vault fails."""
         async with quart_app.app_context():
             vault_client = MagicMock()
@@ -374,10 +370,7 @@ class TestRenderHelperIPXEScript:
     def test_render_helper_script_bios(self) -> None:
         """Test helper script for BIOS firmware."""
         script = _render_helper_ipxe_script(
-            "aa:bb:cc:dd:ee:ff",
-            "test-jwt-token",
-            "https://primary.example.com",
-            firmware="bios"
+            "aa:bb:cc:dd:ee:ff", "test-jwt-token", "https://primary.example.com", firmware="bios"
         )
 
         assert "#!ipxe" in script
@@ -390,10 +383,7 @@ class TestRenderHelperIPXEScript:
     def test_render_helper_script_uefi(self) -> None:
         """Test helper script for UEFI firmware."""
         script = _render_helper_ipxe_script(
-            "aa:bb:cc:dd:ee:ff",
-            "test-jwt-token",
-            "https://primary.example.com",
-            firmware="uefi"
+            "aa:bb:cc:dd:ee:ff", "test-jwt-token", "https://primary.example.com", firmware="uefi"
         )
 
         assert "#!ipxe" in script
@@ -403,10 +393,7 @@ class TestRenderHelperIPXEScript:
     def test_render_helper_script_url_normalization(self) -> None:
         """Test that trailing slash is stripped from base URL."""
         script = _render_helper_ipxe_script(
-            "aa:bb:cc:dd:ee:ff",
-            "token",
-            "https://primary.example.com/",
-            firmware="bios"
+            "aa:bb:cc:dd:ee:ff", "token", "https://primary.example.com/", firmware="bios"
         )
 
         # Should not have double slash
@@ -415,9 +402,7 @@ class TestRenderHelperIPXEScript:
     def test_render_deploy_script(self) -> None:
         """Test deploy iPXE script rendering."""
         script = _render_deploy_ipxe_script(
-            "aa:bb:cc:dd:ee:ff",
-            "test-jwt-token",
-            "https://primary.example.com"
+            "aa:bb:cc:dd:ee:ff", "test-jwt-token", "https://primary.example.com"
         )
 
         assert "#!ipxe" in script
@@ -512,8 +497,7 @@ class TestClientSourceIP:
     def test_get_source_ip_from_x_forwarded_for(self, quart_app: Any) -> None:
         """Test IP extraction from X-Forwarded-For header."""
         with quart_app.test_request_context(
-            "/",
-            headers={"X-Forwarded-For": "192.168.1.100, 10.0.0.1"}
+            "/", headers={"X-Forwarded-For": "192.168.1.100, 10.0.0.1"}
         ):
             ip = _client_source_ip()
             assert ip == "192.168.1.100"
@@ -633,6 +617,7 @@ class TestScopeRequired:
     @pytest.mark.asyncio
     async def test_scope_required_with_principal(self, quart_app: Any) -> None:
         """Test authorization with proper OIDC principal."""
+
         @_scope_required("gough.nodes.provision")
         async def protected_handler():
             return "authorized"
@@ -650,6 +635,7 @@ class TestScopeRequired:
     @pytest.mark.asyncio
     async def test_scope_required_insufficient_scope(self, quart_app: Any) -> None:
         """Test authorization denies insufficient scope."""
+
         @_scope_required("gough.nodes.provision")
         async def protected_handler():
             return "authorized"
@@ -667,6 +653,7 @@ class TestScopeRequired:
     @pytest.mark.asyncio
     async def test_scope_required_legacy_admin_role(self, quart_app: Any) -> None:
         """Test fallback to legacy admin role check."""
+
         @_scope_required("gough.nodes.provision")
         async def protected_handler():
             return "authorized"
@@ -682,6 +669,7 @@ class TestScopeRequired:
     @pytest.mark.asyncio
     async def test_scope_required_legacy_maintainer_role(self, quart_app: Any) -> None:
         """Test fallback to legacy maintainer role."""
+
         @_scope_required("gough.nodes.provision")
         async def protected_handler():
             return "authorized"
@@ -697,6 +685,7 @@ class TestScopeRequired:
     @pytest.mark.asyncio
     async def test_scope_required_legacy_viewer_denied(self, quart_app: Any) -> None:
         """Test legacy viewer role is denied."""
+
         @_scope_required("gough.nodes.provision")
         async def protected_handler():
             return "authorized"
@@ -720,11 +709,12 @@ class TestBootstrapTokenEndpoints:
     @pytest.mark.asyncio
     async def test_helper_ipxe_script_endpoint_success(self, client) -> None:
         """Test successful helper iPXE script retrieval."""
-        with patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"), \
-             patch("app.api.ipxe._find_node_or_machine_by_mac") as mock_find, \
-             patch("app.api.ipxe._mint_bootstrap_jwt") as mock_mint, \
-             patch("app.api.ipxe._render_helper_ipxe_script") as mock_render:
-
+        with (
+            patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"),
+            patch("app.api.ipxe._find_node_or_machine_by_mac") as mock_find,
+            patch("app.api.ipxe._mint_bootstrap_jwt") as mock_mint,
+            patch("app.api.ipxe._render_helper_ipxe_script") as mock_render,
+        ):
             mock_find.return_value = {
                 "id": 1,
                 "mac": "aa:bb:cc:dd:ee:ff",
@@ -747,20 +737,22 @@ class TestBootstrapTokenEndpoints:
     @pytest.mark.asyncio
     async def test_helper_ipxe_script_mac_not_found(self, client) -> None:
         """Test helper script for unknown MAC."""
-        with patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"), \
-             patch("app.api.ipxe._find_node_or_machine_by_mac", return_value=None):
-
+        with (
+            patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"),
+            patch("app.api.ipxe._find_node_or_machine_by_mac", return_value=None),
+        ):
             resp = await client.get("/api/v1/ipxe/helper/aa:bb:cc:dd:ee:ff")
             assert resp.status_code == 404
 
     @pytest.mark.asyncio
     async def test_deploy_ipxe_script_endpoint_success(self, client) -> None:
         """Test successful deploy iPXE script retrieval."""
-        with patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"), \
-             patch("app.api.ipxe._find_node_or_machine_by_mac") as mock_find, \
-             patch("app.api.ipxe._mint_bootstrap_jwt") as mock_mint, \
-             patch("app.api.ipxe._render_deploy_ipxe_script") as mock_render:
-
+        with (
+            patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"),
+            patch("app.api.ipxe._find_node_or_machine_by_mac") as mock_find,
+            patch("app.api.ipxe._mint_bootstrap_jwt") as mock_mint,
+            patch("app.api.ipxe._render_deploy_ipxe_script") as mock_render,
+        ):
             mock_find.return_value = {
                 "id": 1,
                 "mac": "aa:bb:cc:dd:ee:ff",
@@ -777,30 +769,31 @@ class TestBootstrapTokenEndpoints:
     @pytest.mark.asyncio
     async def test_bind_mac_endpoint_success(self, client) -> None:
         """Test MAC binding endpoint."""
-        with patch("app.api.ipxe.get_db") as mock_get_db, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe._scope_required", lambda *args: lambda f: f):
-
+        with (
+            patch("app.api.ipxe.get_db") as mock_get_db,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe._scope_required", lambda *args: lambda f: f),
+        ):
             mock_db = MagicMock()
             mock_db.tables = ["nodes"]
             mock_db.return_value.select.return_value.first.return_value = None
             mock_get_db.return_value = mock_db
 
             resp = await client.post(
-                "/api/v1/ipxe/bind-mac",
-                json={"mac": "aa:bb:cc:dd:ee:ff", "dmi_uuid": "uuid-123"}
+                "/api/v1/ipxe/bind-mac", json={"mac": "aa:bb:cc:dd:ee:ff", "dmi_uuid": "uuid-123"}
             )
             assert resp.status_code in (201, 401, 403)
 
     @pytest.mark.asyncio
     async def test_mint_bootstrap_token_endpoint(self, client) -> None:
         """Test bootstrap token minting endpoint."""
-        with patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"), \
-             patch("app.api.ipxe._find_node_or_machine_by_mac") as mock_find, \
-             patch("app.api.ipxe._mint_bootstrap_jwt") as mock_mint, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe._scope_required", lambda *args: lambda f: f):
-
+        with (
+            patch("app.api.ipxe._normalize_mac", return_value="aa:bb:cc:dd:ee:ff"),
+            patch("app.api.ipxe._find_node_or_machine_by_mac") as mock_find,
+            patch("app.api.ipxe._mint_bootstrap_jwt") as mock_mint,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe._scope_required", lambda *args: lambda f: f),
+        ):
             mock_find.return_value = {
                 "id": 1,
                 "mac": "aa:bb:cc:dd:ee:ff",
@@ -811,7 +804,7 @@ class TestBootstrapTokenEndpoints:
 
             resp = await client.post(
                 "/api/v1/ipxe/mint-bootstrap-token",
-                json={"mac": "aa:bb:cc:dd:ee:ff", "phase": "helper"}
+                json={"mac": "aa:bb:cc:dd:ee:ff", "phase": "helper"},
             )
             assert resp.status_code in (200, 401, 403)
 
@@ -835,12 +828,13 @@ class TestElderIntegration:
             "status": "ready",
         }
 
-        with patch("app.api.ipxe._get_machine_by_id", return_value=machine_data), \
-             patch("app.api.ipxe.get_db"), \
-             patch("app.api.ipxe.integrations.get_elder_client") as mock_get_client, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe.maintainer_or_admin_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe._get_machine_by_id", return_value=machine_data),
+            patch("app.api.ipxe.get_db"),
+            patch("app.api.ipxe.integrations.get_elder_client") as mock_get_client,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe.maintainer_or_admin_required", lambda f: f),
+        ):
             mock_client = AsyncMock()
             mock_client.__aenter__.return_value = mock_client
             mock_client.sync_machine.return_value = {"status": "synced"}
@@ -860,12 +854,13 @@ class TestElderIntegration:
             "status": "ready",
         }
 
-        with patch("app.api.ipxe._get_machine_by_id", return_value=machine_data), \
-             patch("app.api.ipxe.get_db"), \
-             patch("app.api.ipxe.integrations.get_elder_client", return_value=None), \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe.maintainer_or_admin_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe._get_machine_by_id", return_value=machine_data),
+            patch("app.api.ipxe.get_db"),
+            patch("app.api.ipxe.integrations.get_elder_client", return_value=None),
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe.maintainer_or_admin_required", lambda f: f),
+        ):
             resp = await client.post("/api/v1/ipxe/machines/1/sync-elder")
             assert resp.status_code in (503, 401, 403)
 
@@ -873,10 +868,11 @@ class TestElderIntegration:
     @pytest.mark.asyncio
     async def test_get_elder_status_healthy(self, client) -> None:
         """Test Elder health status check - healthy."""
-        with patch("app.api.ipxe.get_db"), \
-             patch("app.api.ipxe.integrations.get_elder_client") as mock_get_client, \
-             patch("app.api.ipxe.auth_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe.get_db"),
+            patch("app.api.ipxe.integrations.get_elder_client") as mock_get_client,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+        ):
             mock_client = AsyncMock()
             mock_client.__aenter__.return_value = mock_client
             mock_client.health_check.return_value = True
@@ -890,20 +886,22 @@ class TestElderIntegration:
     @pytest.mark.asyncio
     async def test_get_elder_status_not_configured(self, client) -> None:
         """Test Elder status when not configured."""
-        with patch("app.api.ipxe.get_db"), \
-             patch("app.api.ipxe.integrations.get_elder_client", return_value=None), \
-             patch("app.api.ipxe.auth_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe.get_db"),
+            patch("app.api.ipxe.integrations.get_elder_client", return_value=None),
+            patch("app.api.ipxe.auth_required", lambda f: f),
+        ):
             resp = await client.get("/api/v1/ipxe/elder/status")
             assert resp.status_code in (503, 401)
 
     @pytest.mark.asyncio
     async def test_update_elder_config(self, client) -> None:
         """Test Elder configuration update."""
-        with patch("app.api.ipxe.get_db") as mock_get_db, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe.admin_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe.get_db") as mock_get_db,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe.admin_required", lambda f: f),
+        ):
             mock_db = MagicMock()
             mock_db.tables = ["elder_config"]
             mock_db.return_value.select.return_value.first.return_value = None
@@ -911,10 +909,7 @@ class TestElderIntegration:
 
             resp = await client.put(
                 "/api/v1/ipxe/elder/config",
-                json={
-                    "elder_url": "https://elder.example.com",
-                    "api_key": "secret-key"
-                }
+                json={"elder_url": "https://elder.example.com", "api_key": "secret-key"},
             )
             assert resp.status_code in (200, 201, 401, 403)
 
@@ -930,10 +925,11 @@ class TestConfigurationManagement:
     @pytest.mark.asyncio
     async def test_update_ipxe_config_create_new(self, client) -> None:
         """Test creating new iPXE configuration."""
-        with patch("app.api.ipxe.get_db") as mock_get_db, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe.admin_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe.get_db") as mock_get_db,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe.admin_required", lambda f: f),
+        ):
             mock_db = MagicMock()
             mock_db.return_value.select.return_value.first.return_value = None
             mock_db.ipxe_config.insert.return_value = 1
@@ -944,10 +940,7 @@ class TestConfigurationManagement:
 
             mock_get_db.return_value = mock_db
 
-            resp = await client.put(
-                "/api/v1/ipxe/config",
-                json={"name": "default-config"}
-            )
+            resp = await client.put("/api/v1/ipxe/config", json={"name": "default-config"})
             assert resp.status_code in (200, 201, 401, 403)
 
 
@@ -962,10 +955,11 @@ class TestImageManagement:
     @pytest.mark.asyncio
     async def test_create_image_success(self, client) -> None:
         """Test successful image creation."""
-        with patch("app.api.ipxe.get_db") as mock_get_db, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe.admin_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe.get_db") as mock_get_db,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe.admin_required", lambda f: f),
+        ):
             mock_db = MagicMock()
             mock_db.return_value.select.return_value.first.return_value = None
             mock_db.ipxe_images.insert.return_value = 1
@@ -989,7 +983,7 @@ class TestImageManagement:
                     "architecture": "amd64",
                     "kernel_path": "/kernel",
                     "initrd_path": "/initrd",
-                }
+                },
             )
             assert resp.status_code in (201, 401, 403)
 
@@ -999,11 +993,12 @@ class TestImageManagement:
         """Test deletion prevention for in-use images."""
         image_data = {"id": 1, "name": "ubuntu-22.04"}
 
-        with patch("app.api.ipxe._get_image_by_id", return_value=image_data), \
-             patch("app.api.ipxe.get_db") as mock_get_db, \
-             patch("app.api.ipxe.auth_required", lambda f: f), \
-             patch("app.api.ipxe.admin_required", lambda f: f):
-
+        with (
+            patch("app.api.ipxe._get_image_by_id", return_value=image_data),
+            patch("app.api.ipxe.get_db") as mock_get_db,
+            patch("app.api.ipxe.auth_required", lambda f: f),
+            patch("app.api.ipxe.admin_required", lambda f: f),
+        ):
             mock_db = MagicMock()
 
             # Mock deploying machines

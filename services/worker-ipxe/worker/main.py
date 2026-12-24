@@ -1,5 +1,4 @@
-"""
-Worker-iPXE main entry point.
+"""Worker-iPXE main entry point.
 
 Starts all services (DHCP, TFTP, HTTP) and manages lifecycle.
 """
@@ -7,17 +6,18 @@ Starts all services (DHCP, TFTP, HTTP) and manages lifecycle.
 import asyncio
 import signal
 import sys
+
+import structlog
 from penguintechinc_utils import get_logger
 from prometheus_client import start_http_server
-import structlog
 
 from worker.config import WorkerConfig
 from worker.enrollment import EnrollmentManager
 from worker.heartbeat import HeartbeatManager
-from worker.services.tftp_server import TFTPServer
-from worker.services.http_server import HTTPBootServer
 from worker.services.dhcp_proxy import DHCPProxyServer
 from worker.services.dhcp_server import DHCPFullServer
+from worker.services.http_server import HTTPBootServer
+from worker.services.tftp_server import TFTPServer
 
 logger = get_logger(__name__)
 

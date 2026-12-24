@@ -16,17 +16,16 @@ constructor kwarg rename.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
-
-import pytest
 from unittest.mock import MagicMock
 
+import pytest
 from app.workers.joiner_secret_emitter import (
-    JoinerSecretEmitter,
-    ExtractorSpecError,
     ControlTunnelExtractionError,
     EmitterStateError,
+    ExtractorSpecError,
+    JoinerSecretEmitter,
     _mask,
 )
 
@@ -40,7 +39,7 @@ pytestmark = pytest.mark.asyncio
 
 
 def _seed_node(dal_db: Any, **overrides: Any) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         tenant_id="test-tenant",
         name=f"node-{uuid.uuid4().hex[:8]}",
@@ -63,7 +62,7 @@ def _seed_biome(dal_db: Any, **overrides: Any) -> int:
 
 
 def _seed_assignment(dal_db: Any, *, node_id: int, egg_id: int, **overrides: Any) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         node_id=node_id,
         egg_id=egg_id,
@@ -176,7 +175,7 @@ class TestJoinerSecretEmitterResolveClusterId:
         node = pg_db(pg_db.nodes.id == node_id).select().first()
 
         cluster_uuid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         pg_db.storage_backends.insert(
             id=str(uuid.uuid4()),
             cluster_id=cluster_uuid,
@@ -220,9 +219,7 @@ class TestJoinerSecretEmitterDeriveLxdInstance:
 
         mock_assignment = MagicMock()
 
-        result = JoinerSecretEmitter._derive_lxd_instance(
-            mock_node, mock_biome, mock_assignment
-        )
+        result = JoinerSecretEmitter._derive_lxd_instance(mock_node, mock_biome, mock_assignment)
         assert result == "node-1"
 
     async def test_derive_lxd_instance_lxd_workload(self) -> None:
@@ -235,9 +232,7 @@ class TestJoinerSecretEmitterDeriveLxdInstance:
         mock_assignment = MagicMock()
         mock_assignment.id = 42
 
-        result = JoinerSecretEmitter._derive_lxd_instance(
-            mock_node, mock_biome, mock_assignment
-        )
+        result = JoinerSecretEmitter._derive_lxd_instance(mock_node, mock_biome, mock_assignment)
         assert result == "ubuntu-42"
 
 
@@ -303,9 +298,7 @@ class TestJoinerSecretEmitterValidateSpec:
 
         mock_biome = MagicMock()
         mock_biome.id = 1
-        mock_biome.joiner_emit_spec = {
-            "extractors": [{"name": "test", "source": "invalid_source"}]
-        }
+        mock_biome.joiner_emit_spec = {"extractors": [{"name": "test", "source": "invalid_source"}]}
 
         with pytest.raises(ExtractorSpecError, match="unsupported source"):
             emitter._validate_spec(mock_biome)

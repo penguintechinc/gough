@@ -8,20 +8,17 @@ Coverage targets:
 - get_storage_service() function with different configurations
 """
 
-import pytest
-import asyncio
-import json
-from datetime import datetime, timezone
-from unittest.mock import Mock, MagicMock, AsyncMock, patch
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from dataclasses import asdict
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import pytest
 from app.services.storage import (
-    StorageConfig,
-    StorageService,
-    StorageError,
-    StorageConfigNotFoundError,
     StorageAccessError,
+    StorageConfig,
+    StorageConfigNotFoundError,
+    StorageError,
+    StorageService,
     StorageValidationError,
     get_storage_service,
 )
@@ -32,7 +29,7 @@ class TestStorageConfigDataclass:
 
     def test_storage_config_instantiation(self):
         """Test StorageConfig can be instantiated with all fields."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test-storage",
@@ -56,7 +53,7 @@ class TestStorageConfigDataclass:
 
     def test_storage_config_from_row_valid_json(self):
         """Test from_row() parses valid config_data JSON."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         row = SimpleNamespace(
             id=2,
             name="minio-storage",
@@ -80,7 +77,7 @@ class TestStorageConfigDataclass:
 
     def test_storage_config_from_row_invalid_json(self):
         """Test from_row() handles invalid JSON gracefully."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         row = Mock(
             id=3,
             name="broken-storage",
@@ -103,7 +100,7 @@ class TestStorageConfigDataclass:
 
     def test_storage_config_from_row_empty_config_data(self):
         """Test from_row() handles None config_data."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         row = Mock(
             id=4,
             name="empty-config",
@@ -167,7 +164,7 @@ class TestStorageServiceInitialization:
 
     def test_storage_service_init(self):
         """Test StorageService initialization."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -196,7 +193,7 @@ class TestStorageServiceInitialization:
         mock_client = MagicMock()
         mock_boto3.client.return_value = mock_client
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="aws-s3",
@@ -213,7 +210,10 @@ class TestStorageServiceInitialization:
             created_at=now,
             updated_at=now,
         )
-        creds = {"access_key_id": "AKIAIOSFODNN7EXAMPLE", "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}
+        creds = {
+            "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+            "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        }
         service = StorageService(config, creds)
         client = service._get_client()
         assert client is not None
@@ -225,7 +225,7 @@ class TestStorageServiceInitialization:
         mock_client = MagicMock()
         mock_boto3.client.return_value = mock_client
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=2,
             name="minio",
@@ -257,7 +257,7 @@ class TestStorageServiceInitialization:
         mock_client = MagicMock()
         mock_boto3.client.return_value = mock_client
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -288,7 +288,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_upload_file_success(self):
         """Test upload_file() success path."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -327,7 +327,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_upload_file_no_bucket(self):
         """Test upload_file() raises error when no bucket specified."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -354,7 +354,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_download_file_success(self):
         """Test download_file() success path."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -390,7 +390,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_presigned_url_success(self):
         """Test get_presigned_url() success."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -411,7 +411,9 @@ class TestStorageServiceOperations:
         service = StorageService(config, creds)
 
         mock_client = MagicMock()
-        mock_client.generate_presigned_url.return_value = "https://s3.example.com/bucket/key/file.txt?expires=..."
+        mock_client.generate_presigned_url.return_value = (
+            "https://s3.example.com/bucket/key/file.txt?expires=..."
+        )
         service._client = mock_client
 
         url = await service.get_presigned_url("key/file.txt", expiration=7200)
@@ -420,7 +422,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_list_objects_success(self):
         """Test list_objects() returns list of objects."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -443,8 +445,20 @@ class TestStorageServiceOperations:
         mock_client = MagicMock()
         mock_client.list_objects_v2.return_value = {
             "Contents": [
-                {"Key": "file1.txt", "Size": 100, "ETag": '"abc"', "LastModified": now, "StorageClass": "STANDARD"},
-                {"Key": "file2.txt", "Size": 200, "ETag": '"def"', "LastModified": now, "StorageClass": "STANDARD"},
+                {
+                    "Key": "file1.txt",
+                    "Size": 100,
+                    "ETag": '"abc"',
+                    "LastModified": now,
+                    "StorageClass": "STANDARD",
+                },
+                {
+                    "Key": "file2.txt",
+                    "Size": 200,
+                    "ETag": '"def"',
+                    "LastModified": now,
+                    "StorageClass": "STANDARD",
+                },
             ]
         }
         service._client = mock_client
@@ -457,7 +471,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_delete_object_success(self):
         """Test delete_object() success."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -489,7 +503,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_create_bucket_us_east_1(self):
         """Test create_bucket() for us-east-1 region."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -519,7 +533,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_list_buckets_success(self):
         """Test list_buckets() returns list of buckets."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -555,7 +569,7 @@ class TestStorageServiceOperations:
     @pytest.mark.asyncio
     async def test_test_connection_success(self):
         """Test test_connection() verifies connectivity."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         config = StorageConfig(
             id=1,
             name="test",
@@ -612,7 +626,7 @@ async def test_get_storage_service_by_id(monkeypatch, tmp_path):
         migrate=True,
     )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     db.storage_config.insert(
         name="test-s3",
         provider_type="s3",

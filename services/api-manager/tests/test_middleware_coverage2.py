@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from unittest.mock import MagicMock, patch, AsyncMock
+from unittest.mock import MagicMock, patch
+
 import pytest
 from quart import Quart, g, jsonify
 
@@ -17,6 +18,7 @@ def _make_app() -> Quart:
 
 def _make_token(app: Quart, **kwargs) -> str:
     import jwt as pyjwt
+
     payload = {
         "sub": "1",
         "type": "access",
@@ -82,7 +84,10 @@ class TestRoleRequiredDecorator:
                     return jsonify({"ok": True}), 200
 
                 async with app.test_request_context("/"):
-                    g.current_user = {**_FAKE_ADMIN, "_jwt_payload": {"scope": "gough.cluster.admin"}}
+                    g.current_user = {
+                        **_FAKE_ADMIN,
+                        "_jwt_payload": {"scope": "gough.cluster.admin"},
+                    }
                     response, status = await protected()
                     assert status == 200
                     mock_check.assert_called()
@@ -148,7 +153,9 @@ class TestRecordRequestMetrics:
         mock_response = MagicMock()
         mock_response.status_code = 200
 
-        with patch("app.metrics.api_request_latency_seconds", side_effect=Exception("metric error")):
+        with patch(
+            "app.metrics.api_request_latency_seconds", side_effect=Exception("metric error")
+        ):
             async with app.test_request_context("/api/v1/test", method="GET"):
                 result = await _record_request_metrics(mock_response)
                 assert result == mock_response

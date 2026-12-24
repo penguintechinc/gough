@@ -25,11 +25,11 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.clients.vault import VaultClient, VaultSealedError, VaultTransitKeyMissing
+from app.clients.vault import VaultClient, VaultSealedError
 from app.security.audit_chain import insert_genesis_row
 
 logger = logging.getLogger(__name__)
@@ -201,9 +201,7 @@ def set_lxd_password(password: str) -> None:
         sys.exit(3)
 
 
-def bootstrap_vault(
-    vault_client: VaultClient, cluster_id: str, lxd_password: str
-) -> int:
+def bootstrap_vault(vault_client: VaultClient, cluster_id: str, lxd_password: str) -> int:
     """Bootstrap Vault transit keys and store LXD password.
 
     Args:
@@ -234,9 +232,7 @@ def bootstrap_vault(
     key_name = "gough-joiner-dek-wrap"
     logger.info(f"Creating transit key: {key_name}")
     try:
-        vault_client._hvac_client.secrets.transit.create_key(
-            name=key_name, key_type="aes256-gcm96"
-        )
+        vault_client._hvac_client.secrets.transit.create_key(name=key_name, key_type="aes256-gcm96")
         keys_created += 1
         logger.info(f"Transit key created: {key_name}")
     except Exception as e:
@@ -250,9 +246,7 @@ def bootstrap_vault(
     key_name = "gough-audit-signer"
     logger.info(f"Creating transit key: {key_name}")
     try:
-        vault_client._hvac_client.secrets.transit.create_key(
-            name=key_name, key_type="ed25519"
-        )
+        vault_client._hvac_client.secrets.transit.create_key(name=key_name, key_type="ed25519")
         keys_created += 1
         logger.info(f"Transit key created: {key_name}")
     except Exception as e:
@@ -263,7 +257,7 @@ def bootstrap_vault(
             sys.exit(7)
 
     # Store LXD password in Vault
-    iso_now = datetime.now(timezone.utc).isoformat()
+    iso_now = datetime.now(UTC).isoformat()
     vault_path = f"secret/gough/{cluster_id}/lxd/cluster-trust-password"
     logger.info(f"Storing LXD password in Vault at {vault_path}")
     try:
@@ -292,9 +286,7 @@ def bootstrap_spire(cluster_id: str) -> int:
     """
     logger.info("Checking SPIRE server health")
     try:
-        subprocess.run(
-            ["spire-server", "healthcheck"], check=True, capture_output=True
-        )
+        subprocess.run(["spire-server", "healthcheck"], check=True, capture_output=True)
         logger.info("SPIRE server healthy")
     except subprocess.CalledProcessError as e:
         logger.error(f"SPIRE server healthcheck failed: {e.stderr.decode()}")
@@ -364,9 +356,7 @@ def insert_genesis_audit_row(db_session: Any, cluster_id: str) -> None:
         sys.exit(6)
 
 
-def persist_cluster_json(
-    cluster_id: str, lxd_channel: str, host_tier: str
-) -> None:
+def persist_cluster_json(cluster_id: str, lxd_channel: str, host_tier: str) -> None:
     """Persistently store cluster.json.
 
     Args:
@@ -382,7 +372,7 @@ def persist_cluster_json(
 
     config = {
         "cluster_id": cluster_id,
-        "init_at_iso": datetime.now(timezone.utc).isoformat(),
+        "init_at_iso": datetime.now(UTC).isoformat(),
         "gough_version": "1.0.0",  # From .version file in prod
         "lxd_channel": lxd_channel,
         "host_tier": host_tier,
@@ -449,9 +439,7 @@ def main() -> int:
     """Main entry point."""
     setup_logging()
 
-    parser = argparse.ArgumentParser(
-        description="Gough cluster bootstrap (Phase 0 M1 Shamir tier)"
-    )
+    parser = argparse.ArgumentParser(description="Gough cluster bootstrap (Phase 0 M1 Shamir tier)")
     parser.add_argument(
         "--ha",
         action="store_true",

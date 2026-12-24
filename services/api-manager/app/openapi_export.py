@@ -28,13 +28,14 @@ import logging
 import re
 import sys
 from collections import OrderedDict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Optional
+from typing import Any
 
 import yaml
 from pydantic import BaseModel
-from quart import Blueprint, Quart
+from quart import Blueprint
 
 logger = logging.getLogger(__name__)
 
@@ -93,8 +94,7 @@ SECURITY_SCHEMES: dict[str, dict[str, Any]] = {
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": (
-            "OIDC user/machine JWT. Tenant claim mandatory; scopes drive "
-            "authorization decisions."
+            "OIDC user/machine JWT. Tenant claim mandatory; scopes drive authorization decisions."
         ),
     },
     "mutualTLS": {
@@ -145,8 +145,8 @@ class RouteMeta:
     path: str
     view: Callable[..., Any]
     blueprint_name: str
-    request_model: Optional[type[BaseModel]] = None
-    response_model: Optional[type[BaseModel]] = None
+    request_model: type[BaseModel] | None = None
+    response_model: type[BaseModel] | None = None
     summary: str = ""
     description: str = ""
     tags: list[str] = field(default_factory=list)
@@ -193,12 +193,10 @@ def import_blueprints(
 # ==============================================================================
 
 # HTTP methods we expose in OpenAPI. HEAD/OPTIONS are auto-derived by tooling.
-_OPENAPI_METHODS: frozenset[str] = frozenset(
-    {"GET", "POST", "PUT", "PATCH", "DELETE"}
-)
+_OPENAPI_METHODS: frozenset[str] = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 
-def _model_attr(view: Callable[..., Any], *names: str) -> Optional[type[BaseModel]]:
+def _model_attr(view: Callable[..., Any], *names: str) -> type[BaseModel] | None:
     """Pull a Pydantic model off a view function via known attribute names.
 
     Supports attributes set by both ``quart_schema`` (``__quart_schema_request__``,
@@ -212,7 +210,7 @@ def _model_attr(view: Callable[..., Any], *names: str) -> Optional[type[BaseMode
     return None
 
 
-def _join_prefix(mount_prefix: str, bp_prefix: Optional[str], rule: str) -> str:
+def _join_prefix(mount_prefix: str, bp_prefix: str | None, rule: str) -> str:
     """Combine app-side mount prefix, blueprint-internal prefix, and rule.
 
     Quart already prepends ``Blueprint(url_prefix=...)`` to the rule when the
@@ -297,18 +295,14 @@ def _extract_routes(
             def add_url_rule(  # noqa: D401, PLR0913 — mimics Quart signature
                 self,
                 rule: str,
-                endpoint: Optional[str] = None,
-                view_func: Optional[Callable[..., Any]] = None,
-                methods: Optional[Iterable[str]] = None,
+                endpoint: str | None = None,
+                view_func: Callable[..., Any] | None = None,
+                methods: Iterable[str] | None = None,
                 **kwargs: Any,
             ) -> None:
                 if view_func is None:
                     return
-                method_set = (
-                    {m.upper() for m in methods}
-                    if methods
-                    else {"GET"}
-                )
+                method_set = {m.upper() for m in methods} if methods else {"GET"}
                 method_set &= _OPENAPI_METHODS
                 if not method_set:
                     return
@@ -379,9 +373,7 @@ class _SchemaRegistry:
 
     def register(self, model: type[BaseModel]) -> str:
         """Register ``model`` and return its component reference name."""
-        json_schema = model.model_json_schema(
-            ref_template="#/components/schemas/{model}"
-        )
+        json_schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         # Pydantic v2 emits nested $defs; hoist them to top-level components.
         defs = json_schema.pop("$defs", {})
         for name, sub_schema in defs.items():
@@ -434,9 +426,7 @@ def _error_schema() -> dict[str, Any]:
     }
 
 
-def _build_responses(
-    route: RouteMeta, registry: _SchemaRegistry
-) -> dict[str, Any]:
+def _build_responses(route: RouteMeta, registry: _SchemaRegistry) -> dict[str, Any]:
     responses: dict[str, Any] = OrderedDict()
 
     if route.response_model is not None:
@@ -444,18 +434,14 @@ def _build_responses(
         success = {
             "description": "Successful response.",
             "content": {
-                "application/json": {
-                    "schema": {"$ref": f"#/components/schemas/{component}"}
-                }
+                "application/json": {"schema": {"$ref": f"#/components/schemas/{component}"}}
             },
         }
     else:
         success = {
             "description": "Successful response.",
             "content": {
-                "application/json": {
-                    "schema": {"$ref": "#/components/schemas/SuccessEnvelope"}
-                }
+                "application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}
             },
         }
     responses["200"] = success
@@ -484,19 +470,13 @@ def _build_responses(
     return responses
 
 
-def _build_request_body(
-    route: RouteMeta, registry: _SchemaRegistry
-) -> Optional[dict[str, Any]]:
+def _build_request_body(route: RouteMeta, registry: _SchemaRegistry) -> dict[str, Any] | None:
     if route.request_model is None:
         return None
     component = registry.register(route.request_model)
     return {
         "required": True,
-        "content": {
-            "application/json": {
-                "schema": {"$ref": f"#/components/schemas/{component}"}
-            }
-        },
+        "content": {"application/json": {"schema": {"$ref": f"#/components/schemas/{component}"}}},
     }
 
 
@@ -520,7 +500,7 @@ def _openapi_to_flask(openapi_path: str) -> str:
 
 
 def build_spec(
-    blueprints: Optional[list[tuple[Blueprint, str]]] = None,
+    blueprints: list[tuple[Blueprint, str]] | None = None,
 ) -> dict[str, Any]:
     """Build the full OpenAPI 3.1 document as a Python dict (sorted)."""
     if blueprints is None:
@@ -548,7 +528,9 @@ def build_spec(
             operation["description"] = route.description
         operation["tags"] = sorted(set(route.tags))
         tags_seen.update(route.tags)
-        operation["operationId"] = f"{route.blueprint_name}_{route.view.__name__}_{route.method.lower()}"
+        operation["operationId"] = (
+            f"{route.blueprint_name}_{route.view.__name__}_{route.method.lower()}"
+        )
         if path_params:
             operation["parameters"] = path_params
         body = _build_request_body(route, registry)
@@ -561,8 +543,7 @@ def build_spec(
         path_item[route.method.lower()] = operation
 
     sorted_paths = OrderedDict(
-        (path, OrderedDict(sorted(methods.items())))
-        for path, methods in sorted(paths.items())
+        (path, OrderedDict(sorted(methods.items()))) for path, methods in sorted(paths.items())
     )
 
     spec: dict[str, Any] = OrderedDict()
@@ -584,8 +565,7 @@ def build_spec(
         {"url": "https://{host}", "variables": {"host": {"default": "gough.localhost.local"}}}
     ]
     spec["tags"] = [
-        {"name": tag, "description": f"{tag} resource group"}
-        for tag in sorted(tags_seen)
+        {"name": tag, "description": f"{tag} resource group"} for tag in sorted(tags_seen)
     ]
     spec["paths"] = sorted_paths
     spec["components"] = OrderedDict(
@@ -597,8 +577,6 @@ def build_spec(
     spec["security"] = [{"bearerAuth": []}]
 
     return spec
-
-
 
 
 # ==============================================================================
@@ -625,9 +603,7 @@ def write_spec(
     json_path = out_dir / "openapi.json"
     yaml_path = out_dir / "openapi.yaml"
     json_text = json.dumps(plain, indent=2, sort_keys=False) + "\n"
-    yaml_text = yaml.safe_dump(
-        plain, sort_keys=False, default_flow_style=False, width=100
-    )
+    yaml_text = yaml.safe_dump(plain, sort_keys=False, default_flow_style=False, width=100)
     json_path.write_text(json_text, encoding="utf-8")
     yaml_path.write_text(yaml_text, encoding="utf-8")
     return json_path, yaml_path
@@ -645,7 +621,7 @@ def _default_out_dir() -> Path:
     return here.parents[3] / "docs" / "api"
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Emit Gough OpenAPI 3.1 spec to docs/api/openapi.{json,yaml}"
     )
@@ -660,9 +636,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="Exit non-zero if regenerated spec differs from on-disk copy.",
     )
-    parser.add_argument(
-        "-v", "--verbose", action="store_true", help="Verbose logging."
-    )
+    parser.add_argument("-v", "--verbose", action="store_true", help="Verbose logging.")
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -672,8 +646,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     spec = build_spec()
 
     if args.check:
-        existing_json = (args.out_dir / "openapi.json").read_text(encoding="utf-8") \
-            if (args.out_dir / "openapi.json").exists() else ""
+        existing_json = (
+            (args.out_dir / "openapi.json").read_text(encoding="utf-8")
+            if (args.out_dir / "openapi.json").exists()
+            else ""
+        )
         new_json = json.dumps(_to_plain(spec), indent=2, sort_keys=False) + "\n"
         if existing_json != new_json:
             sys.stderr.write(

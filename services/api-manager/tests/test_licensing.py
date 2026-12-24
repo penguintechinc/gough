@@ -13,9 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from quart import Quart
-
 from app import licensing as L
+from quart import Quart
 
 
 @pytest.fixture(autouse=True)
@@ -166,15 +165,11 @@ class TestNodeAllowance:
         kwargs = post.call_args.kwargs
         # Key rides in the Authorization header, never the body -- keeps it
         # out of access logs and proxy traces.
-        assert kwargs["headers"]["Authorization"] == (
-            "Bearer PENG-AAAA-BBBB-CCCC-DDDD-EEEE"
-        )
+        assert kwargs["headers"]["Authorization"] == ("Bearer PENG-AAAA-BBBB-CCCC-DDDD-EEEE")
         assert "license_key" not in kwargs["json"]
         assert kwargs["json"]["product"] == "gough"
 
-    async def test_server_unreachable_with_no_cache_falls_back_to_free(
-        self, monkeypatch
-    ):
+    async def test_server_unreachable_with_no_cache_falls_back_to_free(self, monkeypatch):
         monkeypatch.setenv("LICENSE_KEY", "PENG-AAAA-BBBB-CCCC-DDDD-EEEE")
         with patch("requests.post", side_effect=OSError("connection refused")):
             assert await L.node_allowance("acme.com") == L.FREE_TIER_NODE_LIMIT
@@ -305,9 +300,7 @@ class TestManagedTag:
         assert L._machine_is_gough_managed(SimpleNamespace(tags=tags)) is False
 
     def test_reads_tags_from_dict_rows(self):
-        assert (
-            L._machine_is_gough_managed({"tags": {L.MANAGED_TAG_KEY: "true"}}) is True
-        )
+        assert L._machine_is_gough_managed({"tags": {L.MANAGED_TAG_KEY: "true"}}) is True
 
 
 class TestCountActiveNodes:
@@ -432,9 +425,7 @@ class TestCloudBlueprintGate:
             ("get", "/api/v1/clouds/1/images"),
         ],
     )
-    async def test_every_route_is_gated_when_flag_off(
-        self, clouds_client, method, path
-    ):
+    async def test_every_route_is_gated_when_flag_off(self, clouds_client, method, path):
         with patch("app.api.clouds.feature_enabled", new=_flag_off):
             resp = await getattr(clouds_client, method)(path)
         body = await resp.get_json()
@@ -448,9 +439,7 @@ class TestCloudBlueprintGate:
         assert b"feature_disabled" not in await resp.get_data()
         assert resp.status_code == 401  # rejected by auth, not by the flag
 
-    async def test_disabled_surface_is_indistinguishable_from_absent(
-        self, clouds_client
-    ):
+    async def test_disabled_surface_is_indistinguishable_from_absent(self, clouds_client):
         """404 not 403 -- a flagged-off surface must not advertise itself."""
         with patch("app.api.clouds.feature_enabled", new=_flag_off):
             resp = await clouds_client.get("/api/v1/clouds/")

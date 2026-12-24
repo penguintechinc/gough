@@ -23,13 +23,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from quart import Quart
-
 from app.grpc_server import (
     AuditServicer,
     BiomesServicer,
@@ -37,6 +35,7 @@ from app.grpc_server import (
     JoinerSecretsServicer,
 )
 from app.security.joiner_envelope import EnvelopeCiphertext, encrypt_envelope
+from quart import Quart
 
 pytestmark = pytest.mark.asyncio
 
@@ -167,7 +166,7 @@ def _seed_node(dal_db: Any, **overrides: Any) -> int:
     ``default=`` only) -- supplied explicitly, matching every other
     direct-insert seed helper in this test suite (see
     ``tests/api/test_primary_dal_conversion.py``)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         name=f"node-{uuid.uuid4().hex[:8]}",
         state="ready",
@@ -188,7 +187,7 @@ def _seed_biome(dal_db: Any, **overrides: Any) -> int:
 def _seed_assignment(dal_db: Any, *, node_id: int, egg_id: int, **overrides: Any) -> int:
     """``phase``/``assigned_at``/``created_at``/``updated_at`` are all NOT
     NULL with no (or Python-only) defaults -- supplied explicitly."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         node_id=node_id,
         egg_id=egg_id,
@@ -237,9 +236,9 @@ def _seed_joiner_secret(
         dek_wrapped=envelope.dek_wrapped,
         vault_kek_name=envelope.vault_kek_name,
         ttl_seconds=3600,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=12),
+        expires_at=datetime.now(UTC) + timedelta(hours=12),
         rotation_class="vault-unseal",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     base.update(overrides)
     base["id"] = str(base["id"])
@@ -252,7 +251,7 @@ def _seed_audit_event(dal_db: Any, **overrides: Any) -> str:
     """Matches ``tests/api/test_audit.py``'s helper of the same name."""
     base: dict[str, Any] = dict(
         id=str(uuid.uuid4()),
-        ts=datetime.now(timezone.utc),
+        ts=datetime.now(UTC),
         cluster_id="test-cluster",
         tenant_id="acme",
         actor_sub="alice@acme",
@@ -288,7 +287,9 @@ class TestEmit:
         material.rotation_class = "single_use"
         provider = Mock(return_value=material)
 
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider)
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider
+        )
         request = Mock(node_id=str(node_id), rotation_class="k8s-primary", key_version=1)
         context = FakeGrpcContext()
 
@@ -312,12 +313,8 @@ class TestEmit:
         ``JoinerSecretEmitter._load_context``'s ``emits_joiner_secrets``
         enforcement."""
         node_id = _seed_node(pg_db)
-        non_emitting_id = _seed_biome(
-            pg_db, biome_kind="sidecar", emits_joiner_secrets=False
-        )
-        emitting_id = _seed_biome(
-            pg_db, biome_kind="k8s-primary", emits_joiner_secrets=True
-        )
+        non_emitting_id = _seed_biome(pg_db, biome_kind="sidecar", emits_joiner_secrets=False)
+        emitting_id = _seed_biome(pg_db, biome_kind="k8s-primary", emits_joiner_secrets=True)
         # Non-emitting assignment inserted (and thus higher id) AFTER the
         # emitting one, so a naive "most recent ready row" pick would
         # select the wrong (non-emitting) biome.
@@ -331,7 +328,9 @@ class TestEmit:
         material.rotation_class = "single_use"
         provider = Mock(return_value=material)
 
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider)
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider
+        )
         request = Mock(node_id=str(node_id), rotation_class="k8s-primary", key_version=1)
         context = FakeGrpcContext()
 
@@ -355,7 +354,9 @@ class TestEmit:
         _seed_assignment(pg_db, node_id=node_id, egg_id=biome_id, status="ready")
 
         provider = Mock()
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider)
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider
+        )
         request = Mock(node_id=str(node_id), rotation_class="sidecar", key_version=1)
         context = FakeGrpcContext()
 
@@ -373,7 +374,9 @@ class TestEmit:
     ) -> None:
         node_id = _seed_node(pg_db)
         provider = Mock()
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider)
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider
+        )
         request = Mock(node_id=str(node_id), rotation_class="k8s-primary", key_version=1)
         context = FakeGrpcContext()
 
@@ -389,7 +392,9 @@ class TestEmit:
     async def test_emit_invalid_argument_on_bad_node_id(
         self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
     ) -> None:
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=Mock())
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=Mock()
+        )
         request = Mock(node_id="not-an-int", rotation_class="x", key_version=1)
         context = FakeGrpcContext()
 
@@ -427,7 +432,9 @@ class TestConsume:
         assert response.decrypted_secret == plaintext
         assert response.decrypted_secret != b""
 
-    async def test_consume_not_found(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any) -> None:
+    async def test_consume_not_found(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
+    ) -> None:
         app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client)
         request = Mock(secret_id=str(uuid.uuid4()), node_id="")
         context = FakeGrpcContext()
@@ -439,9 +446,11 @@ class TestConsume:
         code, _ = context.aborted
         assert "NOT_FOUND" in str(code)
 
-    async def test_consume_revoked_denied(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any) -> None:
+    async def test_consume_revoked_denied(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
+    ) -> None:
         secret_id, _ = _seed_joiner_secret(
-            pg_db, vault_client=mock_vault_client, revoked_at=datetime.now(timezone.utc)
+            pg_db, vault_client=mock_vault_client, revoked_at=datetime.now(UTC)
         )
         app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client)
         request = Mock(secret_id=secret_id, node_id="")
@@ -461,7 +470,9 @@ class TestConsume:
 
 
 class TestRotate:
-    async def test_rotate_atomic_success(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any) -> None:
+    async def test_rotate_atomic_success(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
+    ) -> None:
         secret_id, _ = _seed_joiner_secret(pg_db, vault_client=mock_vault_client)
 
         material = Mock()
@@ -471,7 +482,9 @@ class TestRotate:
         material.rotation_class = "vault-unseal"
         provider = Mock(return_value=material)
 
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider)
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=provider
+        )
         request = Mock(secret_id=secret_id, new_key_version=2)
         context = FakeGrpcContext()
 
@@ -506,7 +519,9 @@ class TestRotate:
         failing_vault = Mock()
         failing_vault.transit_encrypt = Mock(side_effect=Exception("Vault sealed"))
 
-        app = _make_app(monkeypatch, db=pg_db, vault_client=failing_vault, material_provider=provider)
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=failing_vault, material_provider=provider
+        )
         request = Mock(secret_id=secret_id, new_key_version=2)
         context = FakeGrpcContext()
 
@@ -519,8 +534,12 @@ class TestRotate:
         old_row = pg_db(pg_db.joiner_secrets.id == secret_id).select().first()
         assert old_row.revoked_at is None, "revoke must roll back with the failed persist"
 
-    async def test_rotate_not_found(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any) -> None:
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=Mock())
+    async def test_rotate_not_found(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
+    ) -> None:
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=Mock()
+        )
         request = Mock(secret_id=str(uuid.uuid4()), new_key_version=1)
         context = FakeGrpcContext()
 
@@ -531,11 +550,15 @@ class TestRotate:
         code, _ = context.aborted
         assert "NOT_FOUND" in str(code)
 
-    async def test_rotate_already_revoked(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any) -> None:
+    async def test_rotate_already_revoked(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
+    ) -> None:
         secret_id, _ = _seed_joiner_secret(
-            pg_db, vault_client=mock_vault_client, revoked_at=datetime.now(timezone.utc)
+            pg_db, vault_client=mock_vault_client, revoked_at=datetime.now(UTC)
         )
-        app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=Mock())
+        app = _make_app(
+            monkeypatch, db=pg_db, vault_client=mock_vault_client, material_provider=Mock()
+        )
         request = Mock(secret_id=secret_id, new_key_version=1)
         context = FakeGrpcContext()
 
@@ -553,7 +576,9 @@ class TestRotate:
 
 
 class TestRevoke:
-    async def test_revoke_marks_row(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any) -> None:
+    async def test_revoke_marks_row(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
+    ) -> None:
         secret_id, _ = _seed_joiner_secret(pg_db, vault_client=mock_vault_client)
         app = _make_app(monkeypatch, db=pg_db)
         request = Mock(secret_id=secret_id)
@@ -571,7 +596,7 @@ class TestRevoke:
         self, monkeypatch: pytest.MonkeyPatch, pg_db: Any, mock_vault_client: Any
     ) -> None:
         secret_id, _ = _seed_joiner_secret(
-            pg_db, vault_client=mock_vault_client, revoked_at=datetime.now(timezone.utc)
+            pg_db, vault_client=mock_vault_client, revoked_at=datetime.now(UTC)
         )
         app = _make_app(monkeypatch, db=pg_db)
         request = Mock(secret_id=secret_id)
@@ -609,9 +634,7 @@ class TestList:
         other_node_id = _seed_node(pg_db)
         _seed_joiner_secret(pg_db, vault_client=mock_vault_client, emitter_node_id=node_id)
         _seed_joiner_secret(pg_db, vault_client=mock_vault_client, emitter_node_id=node_id)
-        _seed_joiner_secret(
-            pg_db, vault_client=mock_vault_client, emitter_node_id=other_node_id
-        )
+        _seed_joiner_secret(pg_db, vault_client=mock_vault_client, emitter_node_id=other_node_id)
 
         app = _make_app(monkeypatch, db=pg_db)
         request = Mock(node_id=str(node_id), limit=1, cursor="")
@@ -657,9 +680,11 @@ class TestList:
 
 
 class TestAuditStream:
-    async def test_stream_yields_events_since_offset(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
-        old_ts = datetime.now(timezone.utc) - timedelta(days=1)
-        new_ts = datetime.now(timezone.utc)
+    async def test_stream_yields_events_since_offset(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
+        old_ts = datetime.now(UTC) - timedelta(days=1)
+        new_ts = datetime.now(UTC)
         _seed_audit_event(pg_db, ts=old_ts, action="stale")
         _seed_audit_event(pg_db, ts=new_ts, action="fresh")
 
@@ -676,18 +701,14 @@ class TestAuditStream:
         payload = json.loads(results[0].event_payload)
         assert payload["action"] == "fresh"
 
-    async def test_stream_applies_after_json_filter(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
-        _seed_audit_event(
-            pg_db, action="match", after_json={"biome_kind": "vault"}
-        )
-        _seed_audit_event(
-            pg_db, action="no-match", after_json={"biome_kind": "other"}
-        )
+    async def test_stream_applies_after_json_filter(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
+        _seed_audit_event(pg_db, action="match", after_json={"biome_kind": "vault"})
+        _seed_audit_event(pg_db, action="no-match", after_json={"biome_kind": "other"})
 
         app = _make_app(monkeypatch, db=pg_db)
-        request = Mock(
-            start_offset=0, filter=json.dumps({"biome_kind": "vault"})
-        )
+        request = Mock(start_offset=0, filter=json.dumps({"biome_kind": "vault"}))
         context = FakeGrpcContext()
 
         async with app.app_context():
@@ -697,7 +718,7 @@ class TestAuditStream:
 
     async def test_stream_empty_result(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
         app = _make_app(monkeypatch, db=pg_db)
-        request = Mock(start_offset=int(datetime.now(timezone.utc).timestamp()) + 3600, filter="")
+        request = Mock(start_offset=int(datetime.now(UTC).timestamp()) + 3600, filter="")
         context = FakeGrpcContext()
 
         async with app.app_context():
@@ -707,8 +728,10 @@ class TestAuditStream:
 
 
 class TestAuditExportRange:
-    async def test_export_range_returns_jsonl(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
-        now = datetime.now(timezone.utc)
+    async def test_export_range_returns_jsonl(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
+        now = datetime.now(UTC)
         _seed_audit_event(pg_db, ts=now, action="in-range")
         _seed_audit_event(pg_db, ts=now - timedelta(days=2), action="out-of-range")
 
@@ -728,8 +751,10 @@ class TestAuditExportRange:
         assert len(lines) == 1
         assert json.loads(lines[0])["action"] == "in-range"
 
-    async def test_export_range_empty_result(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
-        now = datetime.now(timezone.utc)
+    async def test_export_range_empty_result(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
+        now = datetime.now(UTC)
         app = _make_app(monkeypatch, db=pg_db)
         request = Mock(
             start_time=int(now.timestamp()) + 3600,
@@ -757,7 +782,9 @@ class TestDeployBiome:
     These prove the real ``node_egg_assignments`` row actually lands, with
     the correct physical column mapping (``egg_id``, not ``biome_id``)."""
 
-    async def test_deploy_biome_persists_assignment_row(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
+    async def test_deploy_biome_persists_assignment_row(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
         node_id = _seed_node(pg_db, tenant_id="acme")
         biome_id = _seed_biome(pg_db, tenant_id="acme", phase="pre_deploy")
 
@@ -772,11 +799,7 @@ class TestDeployBiome:
         assert response.status == "pending"
         assert response.deployment_id
 
-        row = (
-            pg_db(pg_db.node_egg_assignments.id == int(response.deployment_id))
-            .select()
-            .first()
-        )
+        row = pg_db(pg_db.node_egg_assignments.id == int(response.deployment_id)).select().first()
         assert row is not None
         assert row.node_id == node_id
         assert row.egg_id == biome_id
@@ -807,14 +830,12 @@ class TestDeployBiome:
             response = await BiomesServicer().DeployBiome(request, context)
 
         assert context.aborted is None
-        row = (
-            pg_db(pg_db.node_egg_assignments.id == int(response.deployment_id))
-            .select()
-            .first()
-        )
+        row = pg_db(pg_db.node_egg_assignments.id == int(response.deployment_id)).select().first()
         assert row.phase == "post_deploy"
 
-    async def test_deploy_biome_not_found_biome(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
+    async def test_deploy_biome_not_found_biome(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
         node_id = _seed_node(pg_db)
         app = _make_app(monkeypatch, db=pg_db)
         request = Mock(biome_id=999999, node_id=node_id, config="", params={})
@@ -827,7 +848,9 @@ class TestDeployBiome:
         code, _ = context.aborted
         assert "NOT_FOUND" in str(code)
 
-    async def test_deploy_biome_not_found_node(self, monkeypatch: pytest.MonkeyPatch, pg_db: Any) -> None:
+    async def test_deploy_biome_not_found_node(
+        self, monkeypatch: pytest.MonkeyPatch, pg_db: Any
+    ) -> None:
         biome_id = _seed_biome(pg_db)
         app = _make_app(monkeypatch, db=pg_db)
         request = Mock(biome_id=biome_id, node_id=999999, config="", params={})
@@ -894,7 +917,7 @@ class TestVerifyOTPN:
             vault_client=mock_vault_client,
             emitter_node_id=node_id,
             rotation_class="single_use",
-            revoked_at=datetime.now(timezone.utc),
+            revoked_at=datetime.now(UTC),
         )
         app = _make_app(monkeypatch, db=pg_db, vault_client=mock_vault_client)
         request = Mock(node_id=str(node_id), otp_token="x", rotation_class="single_use")
@@ -991,9 +1014,8 @@ class TestNoAppContextRequired:
         material and no ``CLUSTER_ID`` parsing, isolating the assertion to
         exactly the thing under test: the DB accessor itself.
         """
-        from quart import has_app_context
-
         import app.db.database as db_database_mod
+        from quart import has_app_context
 
         node_id = _seed_node(pg_db)
         _seed_joiner_secret(pg_db, vault_client=mock_vault_client, emitter_node_id=node_id)

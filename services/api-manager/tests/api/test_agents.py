@@ -73,6 +73,7 @@ def agents_client(dal, monkeypatch):
 
     # Patch get_db before importing agents module
     import app.models as models_mod
+
     monkeypatch.setattr(models_mod, "get_db", lambda: dal)
 
     # Stub auth decorators
@@ -80,18 +81,24 @@ def agents_client(dal, monkeypatch):
 
     monkeypatch.setattr(mw_mod, "auth_required", _passthrough_decorator)
     monkeypatch.setattr(mw_mod, "roles_required", _passthrough_decorator)
-    monkeypatch.setattr(mw_mod, "get_current_user", lambda: {
-        "id": "test-user-id",
-        "username": "test-user",
-        "role": "admin",
-    })
+    monkeypatch.setattr(
+        mw_mod,
+        "get_current_user",
+        lambda: {
+            "id": "test-user-id",
+            "username": "test-user",
+            "role": "admin",
+        },
+    )
 
     # Stub audit logger
     import app.audit as audit_mod
+
     monkeypatch.setattr(audit_mod, "get_audit_logger", lambda: None)
 
     # Reload agents blueprint
     import app.api.agents as agents_mod
+
     agents_mod = importlib.reload(agents_mod)
     monkeypatch.setattr(agents_mod, "get_db", lambda: dal)
 
@@ -130,9 +137,9 @@ def agents_app(mock_db, monkeypatch):
     monkeypatch.setattr(models_mod, "get_db", lambda: mock_db)
 
     # Stub auth decorators
+    import app.audit as audit_mod
     import app.middleware as mw_mod
     import app.security.scope_enforcement as scope_mod
-    import app.audit as audit_mod
 
     monkeypatch.setattr(mw_mod, "auth_required", _passthrough_decorator)
     monkeypatch.setattr(mw_mod, "roles_required", _passthrough_decorator)
@@ -463,10 +470,7 @@ async def test_create_enrollment_key_with_dal(agents_client):
 @pytest.mark.asyncio
 async def test_create_enrollment_key_with_metadata_dal(agents_client):
     """Test POST /api/v1/agents/enrollment-keys with metadata."""
-    body = {
-        "expires_in_hours": 48,
-        "metadata": {"location": "dc-1", "team": "ops"}
-    }
+    body = {"expires_in_hours": 48, "metadata": {"location": "dc-1", "team": "ops"}}
     response = await agents_client.post(
         "/api/v1/agents/enrollment-keys",
         data=json.dumps(body),
@@ -513,7 +517,9 @@ async def test_revoke_enrollment_key_not_found_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_success_dal(agents_client, dal):
     """Test POST /api/v1/agents/enroll with valid enrollment key."""
     enrollment_key = "ENROLL-1234-5678-90AB-CDEF"
@@ -553,7 +559,9 @@ async def test_enroll_agent_success_dal(agents_client, dal):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_no_key_dal(agents_client):
     """Test POST /api/v1/agents/enroll without enrollment key returns 401."""
     body = {"hostname": "agent-01"}
@@ -568,7 +576,9 @@ async def test_enroll_agent_no_key_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_invalid_key_dal(agents_client):
     """Test POST /api/v1/agents/enroll with invalid key returns 401."""
     body = {"hostname": "agent-01"}
@@ -586,7 +596,9 @@ async def test_enroll_agent_invalid_key_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_key_used_dal(agents_client, dal):
     """Test POST /api/v1/agents/enroll with already-used key returns 409."""
     enrollment_key = "ENROLL-USED-1234-5678"
@@ -615,7 +627,9 @@ async def test_enroll_agent_key_used_dal(agents_client, dal):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_key_expired_dal(agents_client, dal):
     """Test POST /api/v1/agents/enroll with expired key returns 401."""
     enrollment_key = "ENROLL-EXPIRED-1234"
@@ -643,7 +657,9 @@ async def test_enroll_agent_key_expired_dal(agents_client, dal):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_no_body_dal(agents_client):
     """Test POST /api/v1/agents/enroll without body returns 400."""
     response = await agents_client.post(
@@ -654,7 +670,9 @@ async def test_enroll_agent_no_body_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 189: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_enroll_agent_no_hostname_dal(agents_client):
     """Test POST /api/v1/agents/enroll without hostname returns 400."""
     enrollment_key = "ENROLL-1234-5678"
@@ -675,7 +693,9 @@ async def test_enroll_agent_no_hostname_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_success_dal(agents_client, dal):
     """Test POST /api/v1/agents/refresh with valid refresh token."""
     agent_id = "test-agent-uuid"
@@ -711,7 +731,9 @@ async def test_refresh_agent_token_success_dal(agents_client, dal):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_no_header_dal(agents_client):
     """Test POST /api/v1/agents/refresh without auth header returns 401."""
     response = await agents_client.post("/api/v1/agents/refresh")
@@ -719,7 +741,9 @@ async def test_refresh_agent_token_no_header_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_invalid_token_dal(agents_client):
     """Test POST /api/v1/agents/refresh with invalid token returns 401."""
     response = await agents_client.post(
@@ -730,7 +754,9 @@ async def test_refresh_agent_token_invalid_token_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_expired_dal(agents_client):
     """Test POST /api/v1/agents/refresh with expired token returns 401."""
     expired_token = jwt.encode(
@@ -751,7 +777,9 @@ async def test_refresh_agent_token_expired_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_wrong_type_dal(agents_client):
     """Test POST /api/v1/agents/refresh with wrong token type returns 401."""
     wrong_token = jwt.encode(
@@ -772,7 +800,9 @@ async def test_refresh_agent_token_wrong_type_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_agent_not_found_dal(agents_client):
     """Test POST /api/v1/agents/refresh for non-existent agent returns 401."""
     refresh_token = jwt.encode(
@@ -793,7 +823,9 @@ async def test_refresh_agent_token_agent_not_found_dal(agents_client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 303: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_refresh_agent_token_suspended_dal(agents_client, dal):
     """Test POST /api/v1/agents/refresh for suspended agent returns 401."""
     agent_id = "suspended-agent"
@@ -835,9 +867,7 @@ class TestRegressionEvalRCEAgentsPy395:
     """
 
     @pytest.mark.asyncio
-    async def test_enroll_rejects_non_list_capabilities_payload(
-        self, agents_client, dal
-    ):
+    async def test_enroll_rejects_non_list_capabilities_payload(self, agents_client, dal):
         """A string (or any non-list) ``capabilities`` payload -> 400, not stored."""
         enrollment_key = "ENROLL-RCE-0001"
         key_hash = hashlib.sha256(enrollment_key.encode()).hexdigest()
@@ -922,15 +952,11 @@ class TestRegressionEvalRCEAgentsPy395:
         # No crash, no RCE: an unparsable payload falls back to the safe default.
         assert response.status_code == 200
         data = await response.get_json()
-        decoded = jwt.decode(
-            data["access_token"], "test-secret-key", algorithms=["HS256"]
-        )
+        decoded = jwt.decode(data["access_token"], "test-secret-key", algorithms=["HS256"])
         assert decoded["capabilities"] == ["ssh"]
 
     @pytest.mark.asyncio
-    async def test_enroll_and_refresh_round_trip_well_formed_capabilities(
-        self, agents_client, dal
-    ):
+    async def test_enroll_and_refresh_round_trip_well_formed_capabilities(self, agents_client, dal):
         """A well-formed capabilities list enrolls, stores as JSON, and round-trips."""
         enrollment_key = "ENROLL-RCE-0002"
         key_hash = hashlib.sha256(enrollment_key.encode()).hexdigest()
@@ -967,14 +993,14 @@ class TestRegressionEvalRCEAgentsPy395:
         )
         assert refresh_resp.status_code == 200
         refresh_data = await refresh_resp.get_json()
-        decoded = jwt.decode(
-            refresh_data["access_token"], "test-secret-key", algorithms=["HS256"]
-        )
+        decoded = jwt.decode(refresh_data["access_token"], "test-secret-key", algorithms=["HS256"])
         assert decoded["capabilities"] == ["ssh", "rdp"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 626: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 626: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_agent_heartbeat_success_dal(agents_client, dal):
     """Test POST /api/v1/agents/heartbeat succeeds."""
     agent_id = "heartbeat-agent"
@@ -1015,7 +1041,9 @@ async def test_agent_heartbeat_success_dal(agents_client, dal):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(reason="agents.py line 626: 'await request.headers' is incorrect syntax in Quart")
+@pytest.mark.xfail(
+    reason="agents.py line 626: 'await request.headers' is incorrect syntax in Quart"
+)
 async def test_agent_heartbeat_no_auth_dal(agents_client):
     """Test POST /api/v1/agents/heartbeat without auth returns 401."""
     response = await agents_client.post(
@@ -1171,9 +1199,7 @@ class TestRegressionGH31EnrollmentCompleted:
     """Regression: gh-31. enrollment_completed serialization fixes."""
 
     @pytest.mark.asyncio
-    async def test_enrollment_completed_present_in_list_response(
-        self, dal, agents_client
-    ):
+    async def test_enrollment_completed_present_in_list_response(self, dal, agents_client):
         """Regression: gh-31. enrollment_completed must be present in list agent responses."""
         # Seed agents with mixed enrollment_completed values
         enrolled_agent_id = "enrolled-agent-1"
@@ -1206,33 +1232,23 @@ class TestRegressionGH31EnrollmentCompleted:
         assert len(agents) >= 2
 
         # Verify enrolled agent has enrollment_completed=True
-        enrolled = next(
-            (a for a in agents if a["agent_id"] == enrolled_agent_id), None
-        )
+        enrolled = next((a for a in agents if a["agent_id"] == enrolled_agent_id), None)
         assert enrolled is not None, f"Enrolled agent {enrolled_agent_id} not found in list"
-        assert (
-            "enrollment_completed" in enrolled
-        ), "enrollment_completed missing from list response"
+        assert "enrollment_completed" in enrolled, "enrollment_completed missing from list response"
         assert enrolled["enrollment_completed"] is True, (
             "enrollment_completed should be True for enrolled agent in list response"
         )
 
         # Verify pending agent has enrollment_completed=False
-        pending = next(
-            (a for a in agents if a["agent_id"] == pending_agent_id), None
-        )
+        pending = next((a for a in agents if a["agent_id"] == pending_agent_id), None)
         assert pending is not None, f"Pending agent {pending_agent_id} not found in list"
-        assert (
-            "enrollment_completed" in pending
-        ), "enrollment_completed missing from list response"
+        assert "enrollment_completed" in pending, "enrollment_completed missing from list response"
         assert pending["enrollment_completed"] is False, (
             "enrollment_completed should be False for pending agent in list response"
         )
 
     @pytest.mark.asyncio
-    async def test_enrollment_completed_present_in_detail_response(
-        self, dal, agents_client
-    ):
+    async def test_enrollment_completed_present_in_detail_response(self, dal, agents_client):
         """Regression: gh-31. enrollment_completed must be present in detail agent responses."""
         agent_id = "detail-agent-1"
         dal.access_agents.insert(
@@ -1252,9 +1268,7 @@ class TestRegressionGH31EnrollmentCompleted:
         data = await response.get_json()
         agent = data.get("agent", {})
         assert agent.get("agent_id") == agent_id
-        assert (
-            "enrollment_completed" in agent
-        ), "enrollment_completed missing from detail response"
+        assert "enrollment_completed" in agent, "enrollment_completed missing from detail response"
         assert agent["enrollment_completed"] is True, (
             "enrollment_completed should be True in detail response"
         )
@@ -1291,9 +1305,6 @@ class TestRegressionGH31EnrollmentCompleted:
         detail_agent = detail_data.get("agent", {})
 
         # Verify enrollment_completed matches between list and detail
-        assert (
-            list_agent["enrollment_completed"]
-            == detail_agent["enrollment_completed"]
-        ), (
+        assert list_agent["enrollment_completed"] == detail_agent["enrollment_completed"], (
             "enrollment_completed must match between list and detail responses"
         )

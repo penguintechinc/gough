@@ -17,16 +17,15 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from quart import Blueprint, current_app, g, jsonify, request
 
 from ..db.run_db import run_db
-from ..models import get_db
 from ..middleware import auth_required
+from ..models import get_db
 from ..security.scope_enforcement import require_scopes
 
 log = logging.getLogger(__name__)
@@ -39,9 +38,7 @@ disks_bp = Blueprint("disks", __name__)
 # =============================================================================
 
 
-_VALID_FS_TYPES = frozenset(
-    {"ext4", "xfs", "btrfs", "zfs", "vfat", "swap", "none"}
-)
+_VALID_FS_TYPES = frozenset({"ext4", "xfs", "btrfs", "zfs", "vfat", "swap", "none"})
 _VALID_ENCRYPTION = frozenset({"none", "luks", "luks2"})
 _VALID_TIERS = frozenset({"fast", "bulk"})
 
@@ -61,18 +58,14 @@ class PartitionSpec(BaseModel):
     @classmethod
     def _validate_fs(cls, v: str) -> str:
         if v not in _VALID_FS_TYPES:
-            raise ValueError(
-                f"fs_type must be one of {sorted(_VALID_FS_TYPES)}, got {v!r}"
-            )
+            raise ValueError(f"fs_type must be one of {sorted(_VALID_FS_TYPES)}, got {v!r}")
         return v
 
     @field_validator("encryption")
     @classmethod
     def _validate_encryption(cls, v: str) -> str:
         if v not in _VALID_ENCRYPTION:
-            raise ValueError(
-                f"encryption must be one of {sorted(_VALID_ENCRYPTION)}, got {v!r}"
-            )
+            raise ValueError(f"encryption must be one of {sorted(_VALID_ENCRYPTION)}, got {v!r}")
         return v
 
     @field_validator("mount_point")
@@ -99,19 +92,17 @@ class DiskPatchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    reserved_for_storage: Optional[bool] = None
-    tier: Optional[str] = None
-    storage_backend: Optional[str] = None
+    reserved_for_storage: bool | None = None
+    tier: str | None = None
+    storage_backend: str | None = None
 
     @field_validator("tier")
     @classmethod
-    def _validate_tier(cls, v: Optional[str]) -> Optional[str]:
+    def _validate_tier(cls, v: str | None) -> str | None:
         if v is None:
             return v
         if v not in _VALID_TIERS:
-            raise ValueError(
-                f"tier must be one of {sorted(_VALID_TIERS)}, got {v!r}"
-            )
+            raise ValueError(f"tier must be one of {sorted(_VALID_TIERS)}, got {v!r}")
         return v
 
 
@@ -142,7 +133,7 @@ def _disk_to_json(row: Any) -> dict[str, Any]:
             log.warning("disk %s: invalid smart_attributes_json", d.get("id"))
             smart_attrs = None
 
-    def _iso(value: Any) -> Optional[str]:
+    def _iso(value: Any) -> str | None:
         if value is None:
             return None
         if isinstance(value, str):
@@ -184,20 +175,22 @@ def _plan_to_json(row: Any) -> dict[str, Any]:
     }
 
 
-def _load_disk(db: Any, node_id: int, disk_id: int, tenant_id: str) -> Optional[Any]:
+def _load_disk(db: Any, node_id: int, disk_id: int, tenant_id: str) -> Any | None:
     """Fetch disk by (node_id, disk_id), tenant-scoped."""
-    return db(
-        (db.disks.id == disk_id)
-        & (db.disks.node_id == node_id)
-        & (db.disks.tenant_id == tenant_id)
-    ).select().first()
+    return (
+        db(
+            (db.disks.id == disk_id)
+            & (db.disks.node_id == node_id)
+            & (db.disks.tenant_id == tenant_id)
+        )
+        .select()
+        .first()
+    )
 
 
-def _load_node(db: Any, node_id: int, tenant_id: str) -> Optional[Any]:
+def _load_node(db: Any, node_id: int, tenant_id: str) -> Any | None:
     """Fetch node row, tenant-scoped."""
-    return db(
-        (db.nodes.id == node_id) & (db.nodes.tenant_id == tenant_id)
-    ).select().first()
+    return db((db.nodes.id == node_id) & (db.nodes.tenant_id == tenant_id)).select().first()
 
 
 def render_sgdisk_script(disk: Any, partitions: list[PartitionSpec]) -> str:
@@ -233,7 +226,7 @@ def render_sgdisk_script(disk: Any, partitions: list[PartitionSpec]) -> str:
 
 def detect_write_files_collision(
     db: Any, node_id: int, disk_id: int, mount_points: list[str], tenant_id: str
-) -> Optional[str]:
+) -> str | None:
     """Return the colliding mount_point on the *node* (excluding the same disk),
 
     matching the spec's ``write_files`` path-collision rule for plan compilation.
@@ -270,13 +263,11 @@ def _publish_smart_recheck(node_id: int, disk_id: int) -> str:
     payload = {
         "node_id": node_id,
         "disk_id": disk_id,
-        "requested_at": datetime.now(timezone.utc).isoformat(),
+        "requested_at": datetime.now(UTC).isoformat(),
     }
     if nats_client is not None and hasattr(nats_client, "publish"):
         try:
-            nats_client.publish(
-                "gough.smart.recheck", json.dumps(payload).encode("utf-8")
-            )
+            nats_client.publish("gough.smart.recheck", json.dumps(payload).encode("utf-8"))
             return "nats"
         except Exception as exc:  # pragma: no cover - defensive
             log.warning(
@@ -301,7 +292,7 @@ def _publish_smart_recheck(node_id: int, disk_id: int) -> str:
     db.smart_recheck_queue.insert(
         node_id=node_id,
         disk_id=disk_id,
-        requested_at=datetime.now(timezone.utc),
+        requested_at=datetime.now(UTC),
         status="pending",
     )
     db.commit()
@@ -328,9 +319,8 @@ async def list_node_disks(node_id: int):
         node = _load_node(db, node_id, tenant_id)
         if node is None:
             return None, None
-        rows = (
-            db((db.disks.node_id == node_id) & (db.disks.tenant_id == tenant_id))
-            .select(orderby=db.disks.device_path)
+        rows = db((db.disks.node_id == node_id) & (db.disks.tenant_id == tenant_id)).select(
+            orderby=db.disks.device_path
         )
         return node, rows
 
@@ -348,7 +338,7 @@ async def list_node_disks(node_id: int):
                 },
                 "meta": {
                     "version": 1,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                     "count": len(rows),
                 },
             }
@@ -416,8 +406,7 @@ async def create_disk_plan(node_id: int, disk_id: int):
                 {
                     "error": "validation_failed",
                     "details": (
-                        f"Plan total {total_bytes} bytes exceeds disk capacity "
-                        f"{capacity} bytes."
+                        f"Plan total {total_bytes} bytes exceeds disk capacity {capacity} bytes."
                     ),
                 }
             ),
@@ -428,9 +417,7 @@ async def create_disk_plan(node_id: int, disk_id: int):
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
     collision = await run_db(
-        lambda: detect_write_files_collision(
-            db, node_id, disk_id, mount_points, tenant_id
-        )
+        lambda: detect_write_files_collision(db, node_id, disk_id, mount_points, tenant_id)
     )
     if collision is not None:
         return (
@@ -449,7 +436,7 @@ async def create_disk_plan(node_id: int, disk_id: int):
 
     sgdisk_script = render_sgdisk_script(disk, plan_req.partitions)
 
-    dry_run = (request.args.get("dry-run", "false").lower() == "true")
+    dry_run = request.args.get("dry-run", "false").lower() == "true"
     if dry_run:
         return (
             jsonify(
@@ -462,7 +449,7 @@ async def create_disk_plan(node_id: int, disk_id: int):
                     },
                     "meta": {
                         "version": 1,
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                     },
                 }
             ),
@@ -474,10 +461,7 @@ async def create_disk_plan(node_id: int, disk_id: int):
     # (see app/db/run_db.py).
     def _persist_plan() -> Any:
         # Replace any existing plans for this disk (idempotent re-plan)
-        db(
-            (db.disk_plans.disk_id == disk_id)
-            & (db.disk_plans.tenant_id == tenant_id)
-        ).delete()
+        db((db.disk_plans.disk_id == disk_id) & (db.disk_plans.tenant_id == tenant_id)).delete()
 
         created_ids: list[int] = []
         for part in plan_req.partitions:
@@ -490,8 +474,8 @@ async def create_disk_plan(node_id: int, disk_id: int):
                 size_bytes=part.size_mb * 1024 * 1024,
                 fs_type=part.fs_type,
                 encryption=part.encryption,
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
+                updated_at=datetime.now(UTC),
             )
             created_ids.append(int(new_id))
         db.commit()
@@ -510,7 +494,7 @@ async def create_disk_plan(node_id: int, disk_id: int):
                 },
                 "meta": {
                     "version": 1,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                 },
             }
         ),
@@ -550,7 +534,7 @@ async def patch_disk(node_id: int, disk_id: int):
         ]
         return jsonify({"error": "validation_failed", "details": errors}), 422
 
-    update_fields: dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    update_fields: dict[str, Any] = {"updated_at": datetime.now(UTC)}
     touched = False
     if patch.reserved_for_storage is not None:
         update_fields["reserved_for_storage"] = bool(patch.reserved_for_storage)
@@ -594,7 +578,7 @@ async def patch_disk(node_id: int, disk_id: int):
                 "data": _disk_to_json(refreshed),
                 "meta": {
                     "version": 1,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                 },
             }
         ),
@@ -602,9 +586,7 @@ async def patch_disk(node_id: int, disk_id: int):
     )
 
 
-@disks_bp.route(
-    "/<int:node_id>/disks/<int:disk_id>/smart-recheck", methods=["POST"]
-)
+@disks_bp.route("/<int:node_id>/disks/<int:disk_id>/smart-recheck", methods=["POST"])
 @auth_required
 @require_scopes("gough.disks.plan")
 async def smart_recheck(node_id: int, disk_id: int):
@@ -634,7 +616,7 @@ async def smart_recheck(node_id: int, disk_id: int):
                 },
                 "meta": {
                     "version": 1,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                 },
             }
         ),

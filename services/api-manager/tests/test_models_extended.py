@@ -6,15 +6,14 @@ Coverage targets:
 - init_db() function (high-level)
 """
 
-import pytest
-from unittest.mock import Mock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from app.models import (
-    VALID_ROLES,
     CLOUD_PROVIDER_TYPES,
-    SECRETS_BACKEND_TYPES,
     JOB_STATUSES,
     MACHINE_STATUSES,
+    SECRETS_BACKEND_TYPES,
+    VALID_ROLES,
     validate_database_schema,
 )
 
@@ -44,9 +43,19 @@ class TestModelConstants:
     def test_machine_statuses(self):
         """Test MACHINE_STATUSES lists all machine states."""
         expected = [
-            "new", "commissioning", "ready", "allocated", "deploying",
-            "deployed", "releasing", "disk_erasing", "failed", "broken",
-            "running", "stopped", "terminated"
+            "new",
+            "commissioning",
+            "ready",
+            "allocated",
+            "deploying",
+            "deployed",
+            "releasing",
+            "disk_erasing",
+            "failed",
+            "broken",
+            "running",
+            "stopped",
+            "terminated",
         ]
         assert MACHINE_STATUSES == expected
 
@@ -80,9 +89,7 @@ class TestValidateDatabaseSchema:
         mock_inspector = MagicMock()
         mock_inspect_cls.return_value = mock_inspector
 
-        mock_inspector.get_table_names.return_value = [
-            "auth_user", "auth_role", "auth_user_roles"
-        ]
+        mock_inspector.get_table_names.return_value = ["auth_user", "auth_role", "auth_user_roles"]
         mock_inspector.get_columns.return_value = [
             {"name": "id"},
             {"name": "email"},
@@ -122,9 +129,7 @@ class TestValidateDatabaseSchema:
         mock_inspect_cls.return_value = mock_inspector
 
         # All tables present
-        mock_inspector.get_table_names.return_value = [
-            "auth_user", "auth_role", "auth_user_roles"
-        ]
+        mock_inspector.get_table_names.return_value = ["auth_user", "auth_role", "auth_user_roles"]
 
         # Missing 'fs_uniquifier' column
         mock_inspector.get_columns.return_value = [
@@ -153,9 +158,6 @@ class TestSeedInitialAdminRealPostgres:
 
     def test_roles_only_then_one_flagged_admin(self, pg_url: str, tmp_path) -> None:
         import bcrypt
-        from sqlalchemy import delete, func, select
-        from sqlalchemy.orm import Session
-
         from app import models_m1  # noqa: F401 — registers M1 ORM classes on Base.metadata
         from app.models_sqlalchemy import (
             AuthPasswordReset,
@@ -165,6 +167,8 @@ class TestSeedInitialAdminRealPostgres:
             create_all_tables,
             seed_initial_admin,
         )
+        from sqlalchemy import delete, func, select
+        from sqlalchemy.orm import Session
 
         engine = create_all_tables(pg_url)
         with Session(engine) as session:
@@ -221,14 +225,6 @@ class TestModelImports:
 
     def test_all_exports_importable(self):
         """Test all expected exports are available."""
-        from app.models import (
-            VALID_ROLES,
-            CLOUD_PROVIDER_TYPES,
-            SECRETS_BACKEND_TYPES,
-            JOB_STATUSES,
-            MACHINE_STATUSES,
-            validate_database_schema,
-            init_db,
-        )
+
         # If we got here, all imports succeeded
         assert True

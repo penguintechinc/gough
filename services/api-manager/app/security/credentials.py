@@ -9,18 +9,19 @@ delegated to app.security.tenant. Anonymous paths (ANONYMOUS_PATHS) are skipped.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from enum import Enum
-from typing import Any, Mapping, Optional
-
-from cryptography import x509
-from cryptography.hazmat.backends import default_backend
-from cryptography.x509.oid import ExtensionOID, NameOID
-from pydantic import BaseModel, Field
 import base64
 import json
-import jwt
 import logging
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from enum import Enum
+from typing import Any
+
+import jwt
+from cryptography import x509
+from cryptography.hazmat.backends import default_backend
+from cryptography.x509.oid import ExtensionOID
+from pydantic import BaseModel, Field
 
 log = logging.getLogger(__name__)
 
@@ -58,16 +59,13 @@ class Principal(BaseModel):
     sub: str = Field(..., description="Subject identifier (user ID, service name, etc)")
     tenant_id: str = Field(..., description="Tenant ID from JWT or default")
     scopes: frozenset[str] = Field(
-        default_factory=frozenset,
-        description="Authorized scopes as frozenset"
+        default_factory=frozenset, description="Authorized scopes as frozenset"
     )
-    spiffe_id: Optional[str] = Field(
-        default=None,
-        description="SPIFFE ID for SERVICE_SVID credentials"
+    spiffe_id: str | None = Field(
+        default=None, description="SPIFFE ID for SERVICE_SVID credentials"
     )
     claims: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Full JWT or cert claim payload for downstream use"
+        default_factory=dict, description="Full JWT or cert claim payload for downstream use"
     )
 
     class Config:
@@ -204,7 +202,7 @@ def validate_user_jwt(
     if not jwks_keys:
         raise InvalidCredentialError("No JWKS keys available")
 
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
 
     for key in jwks_keys:
         try:
@@ -313,9 +311,7 @@ def _verify_x509_signature(cert: x509.Certificate, ca_public_key: Any) -> None:
         elif isinstance(ca_public_key, Ed25519PublicKey):
             ca_public_key.verify(cert.signature, cert.tbs_certificate_bytes)
         else:
-            raise InvalidCredentialError(
-                f"Unsupported CA key type: {type(ca_public_key).__name__}"
-            )
+            raise InvalidCredentialError(f"Unsupported CA key type: {type(ca_public_key).__name__}")
     except InvalidCredentialError:
         raise
     except Exception as e:  # noqa: BLE001 - cryptography.exceptions.InvalidSignature etc.
@@ -330,9 +326,9 @@ def _cert_validity_window(cert: x509.Certificate) -> tuple[datetime, datetime]:
     not_before = getattr(cert, "not_valid_before_utc", None)
     not_after = getattr(cert, "not_valid_after_utc", None)
     if not_before is None:
-        not_before = cert.not_valid_before.replace(tzinfo=timezone.utc)
+        not_before = cert.not_valid_before.replace(tzinfo=UTC)
     if not_after is None:
-        not_after = cert.not_valid_after.replace(tzinfo=timezone.utc)
+        not_after = cert.not_valid_after.replace(tzinfo=UTC)
     return not_before, not_after
 
 
@@ -358,14 +354,12 @@ def validate_service_svid(
         InvalidCredentialError: On parse/validation error.
     """
     try:
-        cert = x509.load_pem_x509_certificate(
-            peer_cert_pem.encode(), default_backend()
-        )
+        cert = x509.load_pem_x509_certificate(peer_cert_pem.encode(), default_backend())
     except Exception as e:
         raise InvalidCredentialError(f"Cannot parse peer certificate: {e}")
 
     # Extract SPIFFE URI from SAN extension
-    spiffe_id: Optional[str] = None
+    spiffe_id: str | None = None
     try:
         san_ext = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME)
         for san in san_ext.value:  # type: ignore
@@ -381,15 +375,11 @@ def validate_service_svid(
         raise InvalidCredentialError("No SPIFFE URI found in certificate SAN")
 
     if spiffe_id not in allowed_spiffe_ids:
-        raise InvalidCredentialError(
-            f"SPIFFE ID {spiffe_id} not in allowed list"
-        )
+        raise InvalidCredentialError(f"SPIFFE ID {spiffe_id} not in allowed list")
 
     # Full X.509 chain validation against trust bundle
     try:
-        ca_cert = x509.load_pem_x509_certificate(
-            trust_bundle_pem.encode(), default_backend()
-        )
+        ca_cert = x509.load_pem_x509_certificate(trust_bundle_pem.encode(), default_backend())
 
         # The trust anchor must actually be a CA.
         try:
@@ -399,24 +389,18 @@ def validate_service_svid(
             if not getattr(basic_constraints, "ca", False):
                 raise InvalidCredentialError("Trust bundle certificate is not a CA")
         except x509.ExtensionNotFound:
-            raise InvalidCredentialError(
-                "Trust bundle certificate lacks BasicConstraints"
-            )
+            raise InvalidCredentialError("Trust bundle certificate lacks BasicConstraints")
 
         # The SVID must be issued by the CA.
         if cert.issuer != ca_cert.subject:
-            raise InvalidCredentialError(
-                "Certificate issuer does not match CA subject"
-            )
+            raise InvalidCredentialError("Certificate issuer does not match CA subject")
 
         # Both the SVID and the CA must currently be within their validity window.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for label, candidate in (("SVID", cert), ("CA", ca_cert)):
             not_before, not_after = _cert_validity_window(candidate)
             if now < not_before or now > not_after:
-                raise InvalidCredentialError(
-                    f"{label} certificate is expired or not yet valid"
-                )
+                raise InvalidCredentialError(f"{label} certificate is expired or not yet valid")
 
         # Cryptographically verify the CA signed the SVID (RSA / ECDSA / Ed25519).
         _verify_x509_signature(cert, ca_cert.public_key())
@@ -546,9 +530,7 @@ def validate_one_time_bootstrap_token(
         raise InvalidCredentialError("Bootstrap token missing mac claim")
 
     if expected_mac and mac != expected_mac:
-        raise InvalidCredentialError(
-            f"MAC mismatch: expected {expected_mac}, got {mac}"
-        )
+        raise InvalidCredentialError(f"MAC mismatch: expected {expected_mac}, got {mac}")
 
     # Validate expiration ≤ 10 min from iat
     iat = payload.get("iat")
@@ -558,12 +540,10 @@ def validate_one_time_bootstrap_token(
 
     ttl_seconds = exp - iat
     if ttl_seconds > 600:  # 10 minutes in seconds
-        raise InvalidCredentialError(
-            f"Bootstrap token TTL exceeds 10 minutes: {ttl_seconds}s"
-        )
+        raise InvalidCredentialError(f"Bootstrap token TTL exceeds 10 minutes: {ttl_seconds}s")
 
     # Check expiration time
-    now = datetime.now(timezone.utc).timestamp()
+    now = datetime.now(UTC).timestamp()
     if now > exp:
         raise ExpiredCredentialError("Bootstrap token has expired")
 
@@ -596,7 +576,7 @@ async def credentials_middleware(
     jwks_keys: list[dict],
     audience: str,
     issuer: str,
-) -> Optional[Principal]:
+) -> Principal | None:
     """Quart before_request middleware for credential detection & validation.
 
     Skips anonymous paths (ANONYMOUS_PATHS); detects credential type; routes to
@@ -622,6 +602,7 @@ async def credentials_middleware(
         CredentialError (subclasses): On validation failure.
     """
     from quart import g
+
     from app.security.scope_policy import ANONYMOUS_PATHS
 
     # Skip for anonymous paths
@@ -632,7 +613,7 @@ async def credentials_middleware(
 
     # Detect credential type
     headers = dict(request.headers)
-    peer_cert_pem: Optional[str] = getattr(request, "peer_cert_pem", None)
+    peer_cert_pem: str | None = getattr(request, "peer_cert_pem", None)
 
     cred_type = detect_credential_type(headers, peer_cert_pem)
 
@@ -646,9 +627,9 @@ async def credentials_middleware(
         token = auth_header[7:]
         # Use JWT_SECRET_KEY or BOOTSTRAP_JWT_SECRET from config for signature verification
         from quart import current_app
-        signing_secret = (
-            current_app.config.get("JWT_SECRET_KEY")
-            or current_app.config.get("BOOTSTRAP_JWT_SECRET")
+
+        signing_secret = current_app.config.get("JWT_SECRET_KEY") or current_app.config.get(
+            "BOOTSTRAP_JWT_SECRET"
         )
         principal = validate_one_time_bootstrap_token(
             token, vault_client, redis_client, signing_secret=signing_secret

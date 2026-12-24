@@ -1,22 +1,19 @@
 """Extended coverage tests for webhook_dispatcher.py missed lines."""
 
-import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
 import httpx
-
+import pytest
 from app.workers.webhook_dispatcher import (
     WebhookDispatcher,
     WebhookEndpoint,
-    DeliveryResult,
-    build_signing_string,
-    _new_event_id,
-    _rfc3339,
     _b64,
     _b64url,
+    _new_event_id,
+    _rfc3339,
+    build_signing_string,
 )
 
 
@@ -136,9 +133,9 @@ class TestWebhookHelperFunctions:
 
     def test_rfc3339_formatting(self):
         """_rfc3339 formats datetime to RFC3339."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        dt = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        dt = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
         result = _rfc3339(dt)
         assert result.endswith("Z")
         assert "T" in result
@@ -166,10 +163,12 @@ class TestWebhookDispatcherDispatch:
         dispatcher = WebhookDispatcher(db_session=mock_db, vault_client=mock_vault)
 
         with pytest.raises(ValueError, match="event.type is required"):
-            await dispatcher.dispatch({
-                "tenant_id": "tenant1",
-                # Missing 'type'
-            })
+            await dispatcher.dispatch(
+                {
+                    "tenant_id": "tenant1",
+                    # Missing 'type'
+                }
+            )
 
     @pytest.mark.asyncio
     async def test_dispatch_missing_tenant_id(self):
@@ -178,10 +177,12 @@ class TestWebhookDispatcherDispatch:
         dispatcher = WebhookDispatcher(db_session=mock_db, vault_client=MagicMock())
 
         with pytest.raises(ValueError, match="event.tenant_id is required"):
-            await dispatcher.dispatch({
-                "type": "node.created",
-                # Missing 'tenant_id'
-            })
+            await dispatcher.dispatch(
+                {
+                    "type": "node.created",
+                    # Missing 'tenant_id'
+                }
+            )
 
     @pytest.mark.asyncio
     async def test_dispatch_no_matching_endpoints(self):
@@ -194,10 +195,12 @@ class TestWebhookDispatcherDispatch:
 
         dispatcher._endpoint_loader = mock_loader
 
-        results = await dispatcher.dispatch({
-            "type": "node.created",
-            "tenant_id": "tenant1",
-        })
+        results = await dispatcher.dispatch(
+            {
+                "type": "node.created",
+                "tenant_id": "tenant1",
+            }
+        )
         assert results == []
 
     @pytest.mark.asyncio
@@ -529,7 +532,7 @@ class TestWebhookDispatcherClientManagement:
 
 
 def _seed_webhook_endpoint(db: Any, tenant_id: str, url: str) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return int(
         db.webhook_endpoints.insert(
             tenant_id=tenant_id,
@@ -588,9 +591,7 @@ class TestWebhookDispatcherEndpointLoadingRLS:
         set_current_tenant("tenant-c")
         try:
             list(dispatcher._load_endpoints("tenant-a"))
-            rows = pg_db_scoped.executesql(
-                "SELECT url FROM webhook_endpoints WHERE active = TRUE"
-            )
+            rows = pg_db_scoped.executesql("SELECT url FROM webhook_endpoints WHERE active = TRUE")
         finally:
             set_current_tenant(None)
 

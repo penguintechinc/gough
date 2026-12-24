@@ -11,12 +11,10 @@ real Postgres is the established convention for this migration (see
 
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import pytest
-from penguin_dal import DB
-
 from app.db.rls import (
     CROSS_TENANT_SENTINEL,
     get_current_tenant,
@@ -34,6 +32,7 @@ from app.security.audit_chain import (
     insert_genesis_row,
     verify_chain,
 )
+from penguin_dal import DB
 
 
 def _rows(result: Any) -> list[tuple[Any, ...]]:
@@ -250,9 +249,7 @@ class TestAuditEventWriter:
         assert event.source_ip == "192.168.1.1"
         assert event.user_agent == "Mozilla/5.0"
 
-    def test_audit_event_writer_persists_row_visible_via_raw_select(
-        self, pg_db: DB
-    ) -> None:
+    def test_audit_event_writer_persists_row_visible_via_raw_select(self, pg_db: DB) -> None:
         """The row genuinely lands in ``audit_events`` (not just the return value)."""
         writer = AuditEventWriter(pg_db, "test-cluster")
         event = writer.append(
@@ -272,9 +269,7 @@ class TestAuditEventWriter:
         assert (actor_sub, action) == ("user@example.com", "create")
         assert bytes(hash_col) == event.hash
 
-    def test_audit_event_writer_append_with_external_tx_shares_connection(
-        self, pg_db: DB
-    ) -> None:
+    def test_audit_event_writer_append_with_external_tx_shares_connection(self, pg_db: DB) -> None:
         """``tx=`` composes with a caller-owned transaction (the AuditChainWriter path)."""
         writer = AuditEventWriter(pg_db, "test-cluster")
         with pg_db.transaction() as tx:
@@ -285,9 +280,7 @@ class TestAuditEventWriter:
                 resource_kind="resource",
             )
         rows = _rows(
-            pg_db.executesql(
-                "SELECT id FROM audit_events WHERE id = %(id)s", {"id": str(event.id)}
-            )
+            pg_db.executesql("SELECT id FROM audit_events WHERE id = %(id)s", {"id": str(event.id)})
         )
         assert len(rows) == 1
 
@@ -314,12 +307,8 @@ class TestVerifyChain:
     def test_verify_chain_passes_for_clean(self, pg_db: DB) -> None:
         """Clean chain: verify_chain returns 0 breaks."""
         writer = AuditEventWriter(pg_db, "test-cluster")
-        writer.append(
-            actor_sub="user@example.com", action="create", resource_kind="resource"
-        )
-        writer.append(
-            actor_sub="user@example.com", action="update", resource_kind="resource"
-        )
+        writer.append(actor_sub="user@example.com", action="create", resource_kind="resource")
+        writer.append(actor_sub="user@example.com", action="update", resource_kind="resource")
 
         result = verify_chain(pg_db, since=None, to=None)
 
@@ -331,9 +320,7 @@ class TestVerifyChain:
     def test_verify_chain_detects_tamper(self, pg_db: DB) -> None:
         """One row's hash mutated: verify_chain detects break."""
         writer = AuditEventWriter(pg_db, "test-cluster")
-        writer.append(
-            actor_sub="user@example.com", action="create", resource_kind="resource"
-        )
+        writer.append(actor_sub="user@example.com", action="create", resource_kind="resource")
         second = writer.append(
             actor_sub="user@example.com", action="update", resource_kind="resource"
         )
@@ -361,15 +348,11 @@ class TestVerifyChain:
         )
         pg_db.executesql(
             "UPDATE audit_events SET ts = %(ts)s WHERE id = %(id)s",
-            {"ts": datetime.now(timezone.utc) - timedelta(days=2), "id": str(first.id)},
+            {"ts": datetime.now(UTC) - timedelta(days=2), "id": str(first.id)},
         )
-        writer.append(
-            actor_sub="user@example.com", action="update", resource_kind="resource"
-        )
+        writer.append(actor_sub="user@example.com", action="update", resource_kind="resource")
 
-        result = verify_chain(
-            pg_db, since=datetime.now(timezone.utc) - timedelta(hours=1), to=None
-        )
+        result = verify_chain(pg_db, since=datetime.now(UTC) - timedelta(hours=1), to=None)
         assert result["rows_checked"] == 1
 
     def test_verify_chain_empty_table(self, pg_db: DB) -> None:
@@ -451,9 +434,7 @@ class TestInsertGenesisRow:
         genesis = insert_genesis_row(pg_db_scoped, "test-cluster")
         assert genesis.prev_hash == ZERO_HASH
 
-    def test_genesis_row_requires_cross_tenant_visibility(
-        self, pg_db_scoped: DB
-    ) -> None:
+    def test_genesis_row_requires_cross_tenant_visibility(self, pg_db_scoped: DB) -> None:
         """Negative control: without the sentinel, a scoped-role caller under an
         ordinary per-tenant GUC can't even see an existing genesis row (NULL
         tenant_id never matches a real tenant in the RLS policy's IN-list) --
@@ -487,9 +468,7 @@ class TestInsertGenesisRow:
             )
         finally:
             set_current_tenant(previous)
-        assert (
-            len(rows) == 1
-        ), "genesis row must be visible under the cross-tenant sentinel"
+        assert len(rows) == 1, "genesis row must be visible under the cross-tenant sentinel"
 
 
 class TestAuditEventWriterCrossTenantForkPrevention:
@@ -592,13 +571,11 @@ class TestAuditEventWriterCrossTenantForkPrevention:
         assert len(rows) == 2
         assert rows[0][1] == "tenant-a"
         assert rows[1][1] == "tenant-b"
-        assert bytes(rows[1][2]) == bytes(
-            rows[0][3]
-        ), "tenant B's prev_hash must equal tenant A's hash"
+        assert bytes(rows[1][2]) == bytes(rows[0][3]), (
+            "tenant B's prev_hash must equal tenant A's hash"
+        )
 
-    def test_append_restores_previous_tenant_guc_after_returning(
-        self, pg_db_scoped: DB
-    ) -> None:
+    def test_append_restores_previous_tenant_guc_after_returning(self, pg_db_scoped: DB) -> None:
         """The self-applied cross-tenant scope must not leak past the call
         -- same try/finally restore contract as every other
         ``_cross_tenant_scope()`` use in this codebase.

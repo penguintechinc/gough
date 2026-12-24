@@ -16,21 +16,20 @@ All external dependencies (Redis, Vault, DB) are mocked. No network.
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
-
 from app.api import ipxe as ipxe_module
 from app.api.ipxe import (
-    _RateLimiter,
+    _BOOTSTRAP_JWT_TTL_SECONDS,
     _mint_bootstrap_jwt,
     _normalize_mac,
+    _RateLimiter,
     _render_deploy_ipxe_script,
     _render_helper_ipxe_script,
-    _BOOTSTRAP_JWT_TTL_SECONDS,
 )
 from app.security.credentials import (
     ExpiredCredentialError,
@@ -38,7 +37,6 @@ from app.security.credentials import (
     OneTimeTokenReplayError,
     validate_one_time_bootstrap_token,
 )
-
 
 # =============================================================================
 # Pure-function tests (no Quart context required)
@@ -128,9 +126,7 @@ class TestScriptRenderers:
         assert "https://primary.example//ipxe" not in script
 
     def test_deploy_script_boots_kernel_with_bootstrap_token(self) -> None:
-        script = _render_deploy_ipxe_script(
-            "aa:bb:cc:dd:ee:ff", "tok", "https://primary.example"
-        )
+        script = _render_deploy_ipxe_script("aa:bb:cc:dd:ee:ff", "tok", "https://primary.example")
         assert script.startswith("#!ipxe\n")
         # The deploy phase boots a real kernel+initrd and carries the bootstrap
         # token on the cmdline (added by "feat(ipxe): phase-2 + LUKS encryption
@@ -223,7 +219,10 @@ class TestMintBootstrapJwt:
 
 
 def _make_node_record(
-    *, node_id: int = 1, mac: str = "aa:bb:cc:dd:ee:ff", dmi_uuid: str = "dmi-uuid-1",
+    *,
+    node_id: int = 1,
+    mac: str = "aa:bb:cc:dd:ee:ff",
+    dmi_uuid: str = "dmi-uuid-1",
     source: str = "nodes",
 ) -> dict:
     return {
@@ -291,9 +290,7 @@ class TestHelperEndpoint:
     async def test_rate_limit_returns_429(self, client) -> None:
         ipxe_module._ipxe_script_rate_limiter.reset()
         # Force the limiter to deny.
-        with patch.object(
-            ipxe_module._ipxe_script_rate_limiter, "allow", return_value=False
-        ):
+        with patch.object(ipxe_module._ipxe_script_rate_limiter, "allow", return_value=False):
             resp = await client.get("/api/v1/ipxe/helper/aa:bb:cc:dd:ee:ff")
         assert resp.status_code == 429
 
@@ -383,7 +380,7 @@ class TestBootstrapTokenValidation:
     """validate_one_time_bootstrap_token covers the spec's failure modes."""
 
     def test_replay_raises_409_surrogate(self) -> None:
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = int(datetime.now(UTC).timestamp())
         payload = {
             "mac": "aa:bb:cc:dd:ee:ff",
             "nonce": "nonce-replay-1",
@@ -409,12 +406,10 @@ class TestBootstrapTokenValidation:
 
         # Second call (replay) raises OneTimeTokenReplayError -> HTTP 409 by middleware.
         with pytest.raises(OneTimeTokenReplayError):
-            validate_one_time_bootstrap_token(
-                token, vault, redis, signing_secret="test-secret"
-            )
+            validate_one_time_bootstrap_token(token, vault, redis, signing_secret="test-secret")
 
     def test_expired_token_raises_401(self) -> None:
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = int(datetime.now(UTC).timestamp())
         payload = {
             "mac": "aa:bb:cc:dd:ee:ff",
             "nonce": "nonce-exp",
@@ -431,7 +426,7 @@ class TestBootstrapTokenValidation:
             )
 
     def test_mac_mismatch_raises(self) -> None:
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = int(datetime.now(UTC).timestamp())
         payload = {
             "mac": "aa:bb:cc:dd:ee:ff",
             "nonce": "nonce-mac",
@@ -448,13 +443,15 @@ class TestBootstrapTokenValidation:
             )
 
     def test_missing_nonce_raises(self) -> None:
-        now = int(datetime.now(timezone.utc).timestamp())
-        token = _hs256_token({
-            "mac": "aa:bb:cc:dd:ee:ff",
-            "iat": now,
-            "exp": now + 600,
-            "phase": "helper",
-        })
+        now = int(datetime.now(UTC).timestamp())
+        token = _hs256_token(
+            {
+                "mac": "aa:bb:cc:dd:ee:ff",
+                "iat": now,
+                "exp": now + 600,
+                "phase": "helper",
+            }
+        )
         with pytest.raises(InvalidCredentialError):
             validate_one_time_bootstrap_token(
                 token, MagicMock(), MagicMock(), signing_secret="test-secret"
@@ -544,9 +541,7 @@ class TestScriptRenderersEdgeCases:
         assert "//" not in script2.replace("https://", "https_clean")
 
     def test_deploy_script_mac_normalized(self) -> None:
-        script = _render_deploy_ipxe_script(
-            "AA:BB:CC:DD:EE:FF", "tok", "https://example.com"
-        )
+        script = _render_deploy_ipxe_script("AA:BB:CC:DD:EE:FF", "tok", "https://example.com")
         # MAC should be normalized in output
         assert "aa:bb:cc:dd:ee:ff" in script or "AA:BB:CC:DD:EE:FF" in script
 
@@ -587,7 +582,7 @@ class TestBootstrapTokenValidationEdgeCases:
 
     def test_validation_with_valid_mac(self) -> None:
         """Test validation succeeds with matching MAC."""
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = int(datetime.now(UTC).timestamp())
         mac = "aa:bb:cc:dd:ee:ff"
         payload = {
             "mac": mac,
@@ -601,14 +596,13 @@ class TestBootstrapTokenValidationEdgeCases:
         redis.set = MagicMock(return_value=True)
 
         principal = validate_one_time_bootstrap_token(
-            token, MagicMock(), redis, expected_mac=mac,
-            signing_secret="test-secret"
+            token, MagicMock(), redis, expected_mac=mac, signing_secret="test-secret"
         )
         assert principal.sub == f"bootstrap:{mac}"
 
     def test_validation_phase_in_scope(self) -> None:
         """Validate that phase is reflected in claims."""
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = int(datetime.now(UTC).timestamp())
         payload = {
             "mac": "aa:bb:cc:dd:ee:ff",
             "nonce": "nonce-scope",
@@ -628,14 +622,16 @@ class TestBootstrapTokenValidationEdgeCases:
         assert principal.claims["phase"] == "helper"
 
     def test_ttl_exceeds_10min_raises(self) -> None:
-        now = int(datetime.now(timezone.utc).timestamp())
-        token = _hs256_token({
-            "mac": "aa:bb:cc:dd:ee:ff",
-            "nonce": "n",
-            "iat": now,
-            "exp": now + 1200,  # 20 minutes — over the 10-min ceiling
-            "phase": "helper",
-        })
+        now = int(datetime.now(UTC).timestamp())
+        token = _hs256_token(
+            {
+                "mac": "aa:bb:cc:dd:ee:ff",
+                "nonce": "n",
+                "iat": now,
+                "exp": now + 1200,  # 20 minutes — over the 10-min ceiling
+                "phase": "helper",
+            }
+        )
         with pytest.raises(InvalidCredentialError):
             validate_one_time_bootstrap_token(
                 token, MagicMock(), MagicMock(), signing_secret="test-secret"
@@ -658,7 +654,9 @@ class TestFindNodeOrMachineByMac:
         db.tables = ["nodes", "ipxe_machines"]
         node_row = MagicMock()
         node_row.as_dict.return_value = {
-            "id": 7, "primary_nic_mac": "aa:bb:cc:dd:ee:ff", "dmi_uuid": "dmi-x",
+            "id": 7,
+            "primary_nic_mac": "aa:bb:cc:dd:ee:ff",
+            "dmi_uuid": "dmi-x",
         }
         # db(query).select().first() chain
         select_chain = MagicMock()
@@ -682,7 +680,9 @@ class TestFindNodeOrMachineByMac:
         nodes_select.first.return_value = None
         machine_row = MagicMock()
         machine_row.as_dict.return_value = {
-            "id": 99, "mac_address": "aa:bb:cc:dd:ee:ff", "dmi_uuid": None,
+            "id": 99,
+            "mac_address": "aa:bb:cc:dd:ee:ff",
+            "dmi_uuid": None,
         }
         machines_select = MagicMock()
         machines_select.first.return_value = machine_row
@@ -837,6 +837,7 @@ def _make_boot_config_dict(**kwargs):
 # GET /api/v1/ipxe/config — 404 + 200
 # -----------------------------------------------------------------------------
 
+
 class TestGetIpxeConfig:
     @pytest.mark.asyncio
     async def test_no_active_config_returns_404(self, auth_client) -> None:
@@ -865,12 +866,11 @@ class TestGetIpxeConfig:
 # PUT /api/v1/ipxe/config — create / update / missing name
 # -----------------------------------------------------------------------------
 
+
 class TestUpdateIpxeConfig:
     @pytest.mark.asyncio
     async def test_no_body_returns_400(self, auth_client) -> None:
-        resp = await auth_client.put(
-            "/api/v1/ipxe/config", json=None
-        )
+        resp = await auth_client.put("/api/v1/ipxe/config", json=None)
         assert resp.status_code in (400, 401)
 
     @pytest.mark.asyncio
@@ -888,9 +888,7 @@ class TestUpdateIpxeConfig:
         db.return_value.select.return_value.first.side_effect = [None, created]
         db.commit = MagicMock()
         with patch("app.api.ipxe.get_db", return_value=db):
-            resp = await auth_client.put(
-                "/api/v1/ipxe/config", json={"name": "new-cfg"}
-            )
+            resp = await auth_client.put("/api/v1/ipxe/config", json={"name": "new-cfg"})
         assert resp.status_code in (201, 401)
 
     @pytest.mark.asyncio
@@ -914,6 +912,7 @@ class TestUpdateIpxeConfig:
 # -----------------------------------------------------------------------------
 # GET /api/v1/ipxe/machines  (list with filters)
 # -----------------------------------------------------------------------------
+
 
 class TestListMachines:
     @pytest.mark.asyncio
@@ -954,6 +953,7 @@ class TestListMachines:
 # GET /api/v1/ipxe/machines/<id> — 404
 # -----------------------------------------------------------------------------
 
+
 class TestGetMachine:
     @pytest.mark.asyncio
     async def test_not_found_returns_404(self, auth_client) -> None:
@@ -974,6 +974,7 @@ class TestGetMachine:
 # -----------------------------------------------------------------------------
 # POST /api/v1/ipxe/machines/<id>/commission
 # -----------------------------------------------------------------------------
+
 
 class TestCommissionMachine:
     @pytest.mark.asyncio
@@ -1001,8 +1002,10 @@ class TestCommissionMachine:
         db.boot_events.insert = MagicMock()
         db.return_value.update.return_value = None
         db.commit = MagicMock()
-        with patch("app.api.ipxe._get_machine_by_id", return_value=machine), \
-             patch("app.api.ipxe.get_db", return_value=db):
+        with (
+            patch("app.api.ipxe._get_machine_by_id", return_value=machine),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
             resp = await auth_client.post("/api/v1/ipxe/machines/1/commission")
         assert resp.status_code in (200, 401, 500)
         if resp.status_code == 200:
@@ -1013,6 +1016,7 @@ class TestCommissionMachine:
 # -----------------------------------------------------------------------------
 # POST /api/v1/ipxe/machines/<id>/release
 # -----------------------------------------------------------------------------
+
 
 class TestReleaseMachine:
     @pytest.mark.asyncio
@@ -1037,8 +1041,10 @@ class TestReleaseMachine:
         db.boot_events.insert = MagicMock()
         db.return_value.update.return_value = None
         db.commit = MagicMock()
-        with patch("app.api.ipxe._get_machine_by_id", return_value=machine), \
-             patch("app.api.ipxe.get_db", return_value=db):
+        with (
+            patch("app.api.ipxe._get_machine_by_id", return_value=machine),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
             resp = await auth_client.post("/api/v1/ipxe/machines/1/release")
         assert resp.status_code in (200, 401, 500)
         if resp.status_code == 200:
@@ -1049,6 +1055,7 @@ class TestReleaseMachine:
 # -----------------------------------------------------------------------------
 # POST /api/v1/ipxe/machines/<id>/power/<action>
 # -----------------------------------------------------------------------------
+
 
 class TestPowerControl:
     @pytest.mark.asyncio
@@ -1078,8 +1085,10 @@ class TestPowerControl:
         db.boot_events = MagicMock()
         db.boot_events.insert = MagicMock()
         db.commit = MagicMock()
-        with patch("app.api.ipxe._get_machine_by_id", return_value=machine), \
-             patch("app.api.ipxe.get_db", return_value=db):
+        with (
+            patch("app.api.ipxe._get_machine_by_id", return_value=machine),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
             resp = await auth_client.post("/api/v1/ipxe/machines/1/power/on")
         assert resp.status_code in (200, 401, 500)
         if resp.status_code == 200:
@@ -1093,8 +1102,10 @@ class TestPowerControl:
         db.boot_events = MagicMock()
         db.boot_events.insert = MagicMock()
         db.commit = MagicMock()
-        with patch("app.api.ipxe._get_machine_by_id", return_value=machine), \
-             patch("app.api.ipxe.get_db", return_value=db):
+        with (
+            patch("app.api.ipxe._get_machine_by_id", return_value=machine),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
             resp = await auth_client.post("/api/v1/ipxe/machines/1/power/cycle")
         assert resp.status_code in (200, 401, 500)
 
@@ -1102,6 +1113,7 @@ class TestPowerControl:
 # -----------------------------------------------------------------------------
 # GET /api/v1/ipxe/images — list with filters
 # -----------------------------------------------------------------------------
+
 
 class TestListImages:
     @pytest.mark.asyncio
@@ -1139,6 +1151,7 @@ class TestListImages:
 # POST /api/v1/ipxe/images — create image errors + success
 # -----------------------------------------------------------------------------
 
+
 class TestCreateImage:
     def _valid_payload(self, **overrides):
         base = {
@@ -1154,9 +1167,7 @@ class TestCreateImage:
 
     @pytest.mark.asyncio
     async def test_no_body_returns_400(self, auth_client) -> None:
-        resp = await auth_client.post(
-            "/api/v1/ipxe/images", json=None
-        )
+        resp = await auth_client.post("/api/v1/ipxe/images", json=None)
         assert resp.status_code in (400, 401)
 
     @pytest.mark.asyncio
@@ -1192,6 +1203,7 @@ class TestCreateImage:
 # GET /api/v1/ipxe/images/<id>
 # -----------------------------------------------------------------------------
 
+
 class TestGetImage:
     @pytest.mark.asyncio
     async def test_not_found_returns_404(self, auth_client) -> None:
@@ -1213,6 +1225,7 @@ class TestGetImage:
 # PUT /api/v1/ipxe/images/<id>
 # -----------------------------------------------------------------------------
 
+
 class TestUpdateImage:
     @pytest.mark.asyncio
     async def test_not_found_returns_404(self, auth_client) -> None:
@@ -1224,9 +1237,7 @@ class TestUpdateImage:
     async def test_no_body_returns_400(self, auth_client) -> None:
         image = _make_image_dict()
         with patch("app.api.ipxe._get_image_by_id", return_value=image):
-            resp = await auth_client.put(
-                "/api/v1/ipxe/images/1", json=None
-            )
+            resp = await auth_client.put("/api/v1/ipxe/images/1", json=None)
         assert resp.status_code in (400, 401)
 
     @pytest.mark.asyncio
@@ -1239,17 +1250,18 @@ class TestUpdateImage:
         db.return_value.update.return_value = None
         db.return_value.select.return_value.first.return_value = updated
         db.commit = MagicMock()
-        with patch("app.api.ipxe._get_image_by_id", return_value=image), \
-             patch("app.api.ipxe.get_db", return_value=db):
-            resp = await auth_client.put(
-                "/api/v1/ipxe/images/1", json={"display_name": "Updated"}
-            )
+        with (
+            patch("app.api.ipxe._get_image_by_id", return_value=image),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
+            resp = await auth_client.put("/api/v1/ipxe/images/1", json={"display_name": "Updated"})
         assert resp.status_code in (200, 401, 500)
 
 
 # -----------------------------------------------------------------------------
 # DELETE /api/v1/ipxe/images/<id>
 # -----------------------------------------------------------------------------
+
 
 class TestDeleteImage:
     @pytest.mark.asyncio
@@ -1269,9 +1281,14 @@ class TestDeleteImage:
         db.deployment_jobs = MagicMock()
         machines_sel = MagicMock()
         machines_sel.__iter__ = MagicMock(return_value=iter([deploying_machine]))
-        db.return_value.select.side_effect = [machines_sel, MagicMock(first=MagicMock(return_value=active_job))]
-        with patch("app.api.ipxe._get_image_by_id", return_value=image), \
-             patch("app.api.ipxe.get_db", return_value=db):
+        db.return_value.select.side_effect = [
+            machines_sel,
+            MagicMock(first=MagicMock(return_value=active_job)),
+        ]
+        with (
+            patch("app.api.ipxe._get_image_by_id", return_value=image),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
             resp = await auth_client.delete("/api/v1/ipxe/images/1")
         assert resp.status_code in (400, 401)
 
@@ -1286,8 +1303,10 @@ class TestDeleteImage:
         db.return_value.select.return_value = no_machines
         db.return_value.delete.return_value = None
         db.commit = MagicMock()
-        with patch("app.api.ipxe._get_image_by_id", return_value=image), \
-             patch("app.api.ipxe.get_db", return_value=db):
+        with (
+            patch("app.api.ipxe._get_image_by_id", return_value=image),
+            patch("app.api.ipxe.get_db", return_value=db),
+        ):
             resp = await auth_client.delete("/api/v1/ipxe/images/1")
         assert resp.status_code in (200, 401, 500)
 
@@ -1295,6 +1314,7 @@ class TestDeleteImage:
 # -----------------------------------------------------------------------------
 # GET /api/v1/ipxe/boot-configs
 # -----------------------------------------------------------------------------
+
 
 class TestListBootConfigs:
     @pytest.mark.asyncio
@@ -1316,12 +1336,11 @@ class TestListBootConfigs:
 # POST /api/v1/ipxe/boot-configs
 # -----------------------------------------------------------------------------
 
+
 class TestCreateBootConfig:
     @pytest.mark.asyncio
     async def test_no_body_returns_400(self, auth_client) -> None:
-        resp = await auth_client.post(
-            "/api/v1/ipxe/boot-configs", json=None
-        )
+        resp = await auth_client.post("/api/v1/ipxe/boot-configs", json=None)
         assert resp.status_code in (400, 401)
 
     @pytest.mark.asyncio
@@ -1357,6 +1376,7 @@ class TestCreateBootConfig:
 # GET /api/v1/ipxe/boot-configs/<id>
 # -----------------------------------------------------------------------------
 
+
 class TestGetBootConfig:
     @pytest.mark.asyncio
     async def test_not_found_returns_404(self, auth_client) -> None:
@@ -1377,6 +1397,7 @@ class TestGetBootConfig:
 # -----------------------------------------------------------------------------
 # Private helpers
 # -----------------------------------------------------------------------------
+
 
 class TestGetMachineById:
     def test_integer_id_lookup(self) -> None:
@@ -1454,6 +1475,7 @@ class TestValidateRequiredFields:
     @pytest.mark.asyncio
     async def test_missing_fields_returns_400_tuple(self) -> None:
         from quart import Quart
+
         app = Quart(__name__)
         async with app.app_context():
             result = ipxe_module._validate_required_fields({"a": "1"}, ["a", "b"])

@@ -16,8 +16,9 @@ assignment endpoints, sign/upgrade body validation, >= 90% coverage.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
-from datetime import datetime, timezone
 
 pytestmark = pytest.mark.asyncio
 
@@ -373,7 +374,9 @@ class TestEggUpgrade:
 
     async def test_upgrade_egg_success(self, app_client, sample_eggs):
         """Submit biome upgrade (returns 202)."""
-        egg_id = sample_eggs[4][0]  # user_workload biome — no cluster.admin or approval_token required
+        egg_id = sample_eggs[4][
+            0
+        ]  # user_workload biome — no cluster.admin or approval_token required
         body = {
             "target_version": "1.1.0",
             "rollout_plan": "auto",
@@ -413,21 +416,19 @@ class TestEggEligibility:
         """Node is eligible for biome based on hardware tags."""
         egg_id = sample_eggs[0][0]  # k8s-primary requires cpu:cores:8, mem:total-gb:32
         node_id = sample_nodes[0][0]  # node-1 has cpu:cores:16, mem:total-gb:128
-        response = await app_client.get(
-            f"/api/v1/biomes/{egg_id}/eligibility?node_id={node_id}"
-        )
+        response = await app_client.get(f"/api/v1/biomes/{egg_id}/eligibility?node_id={node_id}")
         assert response.status_code == 200
         data = await response.get_json()
         assert data["data"]["eligible"] is True
         assert data["data"]["missing_tags"] == []
 
-    async def test_egg_eligibility_check_insufficient_resources(self, app_client, sample_eggs, sample_nodes):
+    async def test_egg_eligibility_check_insufficient_resources(
+        self, app_client, sample_eggs, sample_nodes
+    ):
         """Node is ineligible due to insufficient resources."""
         egg_id = sample_eggs[0][0]  # k8s-primary requires cpu:cores:8, mem:total-gb:32
         node_id = sample_nodes[3][0]  # node-4 has cpu:cores:4, mem:total-gb:16
-        response = await app_client.get(
-            f"/api/v1/biomes/{egg_id}/eligibility?node_id={node_id}"
-        )
+        response = await app_client.get(f"/api/v1/biomes/{egg_id}/eligibility?node_id={node_id}")
         assert response.status_code == 200
         data = await response.get_json()
         assert data["data"]["eligible"] is False
@@ -515,7 +516,6 @@ class TestNodeEggAssignment:
 def dal_with_groups(dal_with_eggs):
     """Extend dal_with_eggs with biome_groups and related tables."""
     from penguin_dal import Field
-    from datetime import datetime, timezone
 
     if "biome_groups" not in getattr(dal_with_eggs, "tables", []):
         dal_with_eggs.define_table(
@@ -568,8 +568,8 @@ def dal_with_groups(dal_with_eggs):
 @pytest.fixture()
 def extended_app(app_with_auth, dal_with_groups, monkeypatch):
     """App fixture with extended tables for groups/deployments tests."""
+
     import app.api.biomes as biomes_mod
-    import importlib
 
     monkeypatch.setattr(biomes_mod, "get_db", lambda: dal_with_groups)
     return app_with_auth
@@ -616,9 +616,8 @@ def sample_group_id(dal_with_groups, sample_biome_id):
 @pytest.fixture()
 def sample_deployment_id(dal_with_groups, sample_biome_id):
     """Insert a deployment and return its ID."""
-    from datetime import datetime, timezone
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Get any existing node or insert one
     node = dal_with_groups(dal_with_groups.nodes.id > 0).select().first()
     node_id = int(node.id) if node else 1
@@ -687,11 +686,18 @@ class TestUpdateBiome:
         response = await extended_client.put(f"/api/v1/biomes/{sample_biome_id}")
         assert response.status_code == 400
 
-    async def test_update_biome_name_conflict(self, extended_client, dal_with_groups, sample_biome_id):
+    async def test_update_biome_name_conflict(
+        self, extended_client, dal_with_groups, sample_biome_id
+    ):
         # Create second biome
         other_id = dal_with_groups.biomes.insert(
-            name="other-biome", display_name="Other", biome_type="lxd_container",
-            version="1.0.0", biome_kind="custom", phase="post_deploy", workload_type="lxc",
+            name="other-biome",
+            display_name="Other",
+            biome_type="lxd_container",
+            version="1.0.0",
+            biome_kind="custom",
+            phase="post_deploy",
+            workload_type="lxc",
         )
         dal_with_groups.commit()
         response = await extended_client.put(
@@ -769,16 +775,20 @@ class TestDeleteBiome:
         # Either blocked (409) or soft-deleted if no assignments found
         assert response.status_code in (200, 409)
 
-    async def test_hard_delete_no_scope(self, extended_client, sample_biome_id, app_with_auth, dal_with_groups, monkeypatch):
+    async def test_hard_delete_no_scope(
+        self, extended_client, sample_biome_id, app_with_auth, dal_with_groups, monkeypatch
+    ):
         """Hard delete without gough.cluster.admin scope returns 403."""
         from types import SimpleNamespace
-        from quart import g
 
         # Create an app with limited scope that doesn't include cluster.admin
         import app.api.biomes as biomes_mod
+        from quart import g
+
         monkeypatch.setattr(biomes_mod, "get_db", lambda: dal_with_groups)
 
         import importlib as _importlib
+
         import app.middleware as mw_mod2
         import app.security.scope_enforcement as scope_mod2
 
@@ -794,6 +804,7 @@ class TestDeleteBiome:
         monkeypatch.setattr(biomes_mod2, "get_db", lambda: dal_with_groups)
 
         from quart import Quart
+
         no_scope_app = Quart(__name__)
         no_scope_app.config["TESTING"] = True
         no_scope_app.url_map.strict_slashes = False
@@ -872,7 +883,9 @@ class TestListBiomesFilters:
         response = await app_client.get("/api/v1/biomes?node_id=notanint")
         assert response.status_code == 422
 
-    async def test_list_filter_node_eligibility_excludes_ineligible(self, app_client, sample_eggs, sample_nodes):
+    async def test_list_filter_node_eligibility_excludes_ineligible(
+        self, app_client, sample_eggs, sample_nodes
+    ):
         """Node eligibility filter excludes biomes node can't run."""
         node_id = sample_nodes[3][0]  # node-4: cpu:cores:4, mem:total-gb:16 (minimal)
         response = await app_client.get(f"/api/v1/biomes?node_id={node_id}")
@@ -944,7 +957,9 @@ class TestBiomeGroups:
         response = await extended_client.post("/api/v1/biomes/groups")
         assert response.status_code == 400
 
-    async def test_create_biome_group_duplicate_name(self, extended_client, sample_group_id, sample_biome_id):
+    async def test_create_biome_group_duplicate_name(
+        self, extended_client, sample_group_id, sample_biome_id
+    ):
         response = await extended_client.post(
             "/api/v1/biomes/groups",
             json={
@@ -1008,11 +1023,15 @@ class TestBiomeGroups:
         )
         assert response.status_code == 404
 
-    async def test_update_biome_group_name_conflict(self, extended_client, dal_with_groups, sample_group_id, sample_biome_id):
+    async def test_update_biome_group_name_conflict(
+        self, extended_client, dal_with_groups, sample_group_id, sample_biome_id
+    ):
         # Create another group
         other = dal_with_groups.biome_groups.insert(
-            name="other-group", display_name="Other",
-            biomes=[{"biome_id": sample_biome_id}], is_default=False,
+            name="other-group",
+            display_name="Other",
+            biomes=[{"biome_id": sample_biome_id}],
+            is_default=False,
         )
         dal_with_groups.commit()
         response = await extended_client.put(
@@ -1042,7 +1061,9 @@ class TestBiomeGroups:
         )
         assert response.status_code == 400
 
-    async def test_biome_group_membership_field_contract(self, extended_client, sample_group_id, sample_biome_id):
+    async def test_biome_group_membership_field_contract(
+        self, extended_client, sample_group_id, sample_biome_id
+    ):
         """Regression: gh-31, gh-32 — biome group membership must be 'biomes', not 'biome_ids'.
 
         The PenguinCloud portal was guessing the wrong field name when Gough returns
@@ -1145,7 +1166,9 @@ class TestRenderCloudInit:
         )
         assert response.status_code == 400
 
-    async def test_render_cloud_init_invalid_additional_config(self, extended_client, dal_with_groups):
+    async def test_render_cloud_init_invalid_additional_config(
+        self, extended_client, dal_with_groups
+    ):
         bid = dal_with_groups.biomes.insert(
             name="cloud-init-biome2",
             cloud_init_content="packages:\n  - curl\n",
@@ -1257,17 +1280,22 @@ class TestDeployments:
         response = await extended_client.post("/api/v1/biomes/deployments/99999/cancel")
         assert response.status_code == 404
 
-    async def test_cancel_deployment_terminal_state(self, extended_client, dal_with_groups, sample_biome_id):
+    async def test_cancel_deployment_terminal_state(
+        self, extended_client, dal_with_groups, sample_biome_id
+    ):
         """Cannot cancel a deployment in terminal state."""
-        from datetime import datetime, timezone
 
         node = dal_with_groups(dal_with_groups.nodes.id > 0).select().first()
         node_id = int(node.id) if node else 1
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         did = dal_with_groups.deployments.insert(
-            biome_id=sample_biome_id, node_id=node_id, phase=1,
-            status="succeeded", tenant_id="__default__",
-            created_at=now, updated_at=now,
+            biome_id=sample_biome_id,
+            node_id=node_id,
+            phase=1,
+            status="succeeded",
+            tenant_id="__default__",
+            created_at=now,
+            updated_at=now,
         )
         dal_with_groups.commit()
 
@@ -1285,29 +1313,34 @@ class TestHelperFunctions:
 
     def test_validate_cloud_init_empty(self):
         from app.api.biomes import validate_cloud_init_yaml
+
         valid, msg = validate_cloud_init_yaml("")
         assert valid is True
         assert msg is None
 
     def test_validate_cloud_init_valid(self):
         from app.api.biomes import validate_cloud_init_yaml
+
         valid, msg = validate_cloud_init_yaml("packages:\n  - curl\n")
         assert valid is True
 
     def test_validate_cloud_init_not_dict(self):
         from app.api.biomes import validate_cloud_init_yaml
+
         valid, msg = validate_cloud_init_yaml("- item1\n- item2\n")
         assert valid is False
         assert "dictionary" in msg.lower()
 
     def test_validate_cloud_init_invalid_yaml(self):
         from app.api.biomes import validate_cloud_init_yaml
+
         valid, msg = validate_cloud_init_yaml("invalid: [yaml: {")
         assert valid is False
         assert msg is not None
 
     def test_merge_cloud_init_configs(self):
         from app.api.biomes import merge_cloud_init_configs
+
         configs = [
             "packages:\n  - curl\nwrite_files:\n  - path: /etc/test\n    content: test\n",
             "packages:\n  - git\nhostname: myhost\n",
@@ -1318,6 +1351,7 @@ class TestHelperFunctions:
 
     def test_merge_cloud_init_dict_merge(self):
         from app.api.biomes import merge_cloud_init_configs
+
         configs = [
             "runcmd:\n  - echo hello\n",
             "runcmd:\n  - echo world\n",
@@ -1329,6 +1363,7 @@ class TestHelperFunctions:
 
     def test_merge_cloud_init_scalar_override(self):
         from app.api.biomes import merge_cloud_init_configs
+
         configs = [
             "hostname: original\n",
             "hostname: override\n",
@@ -1338,6 +1373,7 @@ class TestHelperFunctions:
 
     def test_merge_cloud_init_invalid_skipped(self):
         from app.api.biomes import merge_cloud_init_configs
+
         configs = ["invalid: [yaml: {", "hostname: valid\n"]
         result = merge_cloud_init_configs(configs)
         # Invalid entry should be silently skipped
@@ -1345,16 +1381,19 @@ class TestHelperFunctions:
 
     def test_parse_bool_none(self):
         from app.api.biomes import _parse_bool
+
         assert _parse_bool(None) is None
 
     def test_parse_bool_true_values(self):
         from app.api.biomes import _parse_bool
+
         assert _parse_bool("true") is True
         assert _parse_bool("1") is True
         assert _parse_bool("yes") is True
 
     def test_parse_bool_false_values(self):
         from app.api.biomes import _parse_bool
+
         assert _parse_bool("false") is False
         assert _parse_bool("0") is False
 

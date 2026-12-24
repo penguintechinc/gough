@@ -11,8 +11,10 @@ functions from the parent module here.
 # These are imported from the parent module by manipulating sys.modules
 import logging
 from datetime import datetime
-from quart import Quart, g
+
 from penguin_dal import DB
+from quart import Quart, g
+
 from ..config import Config
 from ..models_sqlalchemy import create_all_tables
 
@@ -32,9 +34,19 @@ JOB_STATUSES = ["pending", "running", "completed", "failed", "cancelled"]
 
 # Machine status values - note: different from iPXE MACHINE_STATUSES
 MACHINE_STATUSES = [
-    "new", "commissioning", "ready", "allocated", "deploying",
-    "deployed", "releasing", "disk_erasing", "failed", "broken",
-    "running", "stopped", "terminated"
+    "new",
+    "commissioning",
+    "ready",
+    "allocated",
+    "deploying",
+    "deployed",
+    "releasing",
+    "disk_erasing",
+    "failed",
+    "broken",
+    "running",
+    "stopped",
+    "terminated",
 ]
 
 
@@ -47,13 +59,14 @@ def validate_database_schema(db_uri: str) -> bool:
     is created by ``seed_initial_admin`` on every startup (see init_db).
     """
     from sqlalchemy import inspect
+
     from ..models_sqlalchemy import get_sqlalchemy_engine
 
     engine = get_sqlalchemy_engine(db_uri)
     inspector = inspect(engine)
 
     # Check for critical tables
-    expected_tables = ['auth_user', 'auth_role', 'auth_user_roles']
+    expected_tables = ["auth_user", "auth_role", "auth_user_roles"]
     existing_tables = inspector.get_table_names()
 
     for table in expected_tables:
@@ -62,8 +75,8 @@ def validate_database_schema(db_uri: str) -> bool:
             return False
 
     # Check auth_user table has expected columns
-    auth_user_columns = {col['name'] for col in inspector.get_columns('auth_user')}
-    expected_columns = {'id', 'email', 'password', 'active', 'fs_uniquifier'}
+    auth_user_columns = {col["name"] for col in inspector.get_columns("auth_user")}
+    expected_columns = {"id", "email", "password", "active", "fs_uniquifier"}
 
     if not expected_columns.issubset(auth_user_columns):
         missing = expected_columns - auth_user_columns
@@ -111,8 +124,7 @@ def init_db(app: Quart) -> DB:
             logger.info("Database schema already exists and is valid")
     except Exception:
         logger.warning(
-            "Database schema validation/creation failed; continuing with "
-            "degraded database support",
+            "Database schema validation/creation failed; continuing with degraded database support",
             exc_info=True,
         )
 
@@ -355,16 +367,18 @@ def list_users(page: int = 1, per_page: int = 20) -> tuple[list[dict], int]:
     result = []
     for user in users:
         role_name = _get_user_role(db, user.id)
-        result.append({
-            "id": user.id,
-            "email": user.email,
-            "password_hash": user.password,
-            "full_name": user.full_name,
-            "role": role_name,
-            "is_active": user.active,
-            "created_at": user.created_at,
-            "updated_at": user.updated_at,
-        })
+        result.append(
+            {
+                "id": user.id,
+                "email": user.email,
+                "password_hash": user.password,
+                "full_name": user.full_name,
+                "role": role_name,
+                "is_active": user.active,
+                "created_at": user.created_at,
+                "updated_at": user.updated_at,
+            }
+        )
 
     return result, total
 
@@ -372,6 +386,7 @@ def list_users(page: int = 1, per_page: int = 20) -> tuple[list[dict], int]:
 # =============================================================================
 # Refresh Token Functions
 # =============================================================================
+
 
 def store_refresh_token(user_id: int, token_hash: str, expires_at: datetime) -> int:
     """Store a refresh token hash in the database."""
@@ -393,11 +408,15 @@ def is_refresh_token_valid(token_hash: str) -> bool:
     """Check if a refresh token is valid and not revoked."""
     db = get_db()
 
-    token = db(
-        (db.auth_refresh_tokens.token_hash == token_hash) &
-        (db.auth_refresh_tokens.revoked == False) &
-        (db.auth_refresh_tokens.expires_at > datetime.utcnow())
-    ).select().first()
+    token = (
+        db(
+            (db.auth_refresh_tokens.token_hash == token_hash)
+            & (db.auth_refresh_tokens.revoked == False)
+            & (db.auth_refresh_tokens.expires_at > datetime.utcnow())
+        )
+        .select()
+        .first()
+    )
 
     return token is not None
 
@@ -406,9 +425,7 @@ def revoke_refresh_token(token_hash: str) -> bool:
     """Revoke a specific refresh token."""
     db = get_db()
 
-    updated = db(db.auth_refresh_tokens.token_hash == token_hash).update(
-        revoked=True
-    )
+    updated = db(db.auth_refresh_tokens.token_hash == token_hash).update(revoked=True)
 
     db.commit()
 
@@ -420,8 +437,7 @@ def revoke_all_user_tokens(user_id: int) -> int:
     db = get_db()
 
     updated = db(
-        (db.auth_refresh_tokens.user_id == user_id) &
-        (db.auth_refresh_tokens.revoked == False)
+        (db.auth_refresh_tokens.user_id == user_id) & (db.auth_refresh_tokens.revoked == False)
     ).update(revoked=True)
 
     db.commit()
@@ -431,14 +447,14 @@ def revoke_all_user_tokens(user_id: int) -> int:
 
 # Export iPXE constants
 from .ipxe import (
-    DHCP_MODES,
-    BOOT_MODES,
     ARCHITECTURES,
-    POWER_TYPES,
     BIOME_TYPES,
-    IMAGE_TYPES,
-    DEPLOYMENT_STATUSES,
     BOOT_EVENT_TYPES,
+    BOOT_MODES,
+    DEPLOYMENT_STATUSES,
+    DHCP_MODES,
+    IMAGE_TYPES,
+    POWER_TYPES,
     STORAGE_PROVIDERS,
 )
 

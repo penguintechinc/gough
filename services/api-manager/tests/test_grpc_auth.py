@@ -12,20 +12,19 @@ standing up real SPIRE/Vault infrastructure.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
 
 import grpc
 import pytest
+from app.grpc_auth import GrpcAuthInterceptor
+from app.security.credentials import MissingCredentialError, Principal
 from cryptography import x509
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-
-from app.grpc_auth import GrpcAuthInterceptor
-from app.security.credentials import MissingCredentialError, Principal
 
 pytestmark = pytest.mark.asyncio
 
@@ -43,7 +42,9 @@ def x509_cert_and_ca() -> tuple[str, str]:
     name -- ``validate_service_svid``'s chain validation requires a genuine
     two-party CA->leaf chain, not a single self-signed cert.
     """
-    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048, backend=default_backend())
+    ca_key = rsa.generate_private_key(
+        public_exponent=65537, key_size=2048, backend=default_backend()
+    )
     ca_subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test-ca")])
     ca_cert = (
         x509.CertificateBuilder()
@@ -51,13 +52,15 @@ def x509_cert_and_ca() -> tuple[str, str]:
         .issuer_name(ca_subject)
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
-        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=365))
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .sign(ca_key, hashes.SHA256(), default_backend())
     )
 
-    leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=2048, backend=default_backend())
+    leaf_key = rsa.generate_private_key(
+        public_exponent=65537, key_size=2048, backend=default_backend()
+    )
     leaf_subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test-service")])
     leaf_cert = (
         x509.CertificateBuilder()
@@ -65,8 +68,8 @@ def x509_cert_and_ca() -> tuple[str, str]:
         .issuer_name(ca_subject)
         .public_key(leaf_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
-        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=365))
         .add_extension(
             x509.SubjectAlternativeName(
                 [x509.UniformResourceIdentifier("spiffe://gough.test/node/node-1")]
@@ -166,8 +169,8 @@ async def test_authenticate_svid_wrong_ca_falls_back_and_rejects(
         .issuer_name(subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
-        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=365))
         .add_extension(
             x509.SubjectAlternativeName(
                 [x509.UniformResourceIdentifier("spiffe://attacker.example/evil")]
@@ -280,6 +283,7 @@ async def test_intercept_service_rejects_unauthenticated_rpc() -> None:
 
 async def test_intercept_service_accepts_valid_machine_jwt() -> None:
     """An RPC with a valid machine JWT reaches the handler and returns normally."""
+
     async def behavior(request: Any, context: Any) -> Any:
         return f"handled:{request}"
 

@@ -1,15 +1,14 @@
 """Tests for leader_lease module — concurrency, expiration, CAS semantics."""
 
 import time
-from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
-
-from app.models_m1 import Base, LeaderLease
+from app.models_m1 import Base
 from app.workers import leader_lease as ll
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
@@ -27,6 +26,7 @@ def sqlite_session():
 def postgres_session():
     """Create a Postgres test session (requires GOUGH_TEST_DB)."""
     import os
+
     db_url = os.getenv("GOUGH_TEST_DB")
     if not db_url:
         pytest.skip("GOUGH_TEST_DB not set")
@@ -71,9 +71,7 @@ class TestLeaderLeaseAcquire:
         """Acquiring an expired lease succeeds (takeover)."""
         holder1 = "holder1"
         holder2 = "holder2"
-        h1 = ll.acquire(
-            sqlite_session, "test_lease", ttl_seconds=1, holder_id=holder1
-        )
+        h1 = ll.acquire(sqlite_session, "test_lease", ttl_seconds=1, holder_id=holder1)
         assert h1 is not None
         sqlite_session.commit()
 
@@ -98,9 +96,7 @@ class TestLeaderLeaseAcquire:
         """Two concurrent acquires on expired lease — only one wins via CAS."""
         holder1 = "holder1"
         holder2 = "holder2"
-        h1 = ll.acquire(
-            sqlite_session, "test_lease", ttl_seconds=1, holder_id=holder1
-        )
+        h1 = ll.acquire(sqlite_session, "test_lease", ttl_seconds=1, holder_id=holder1)
         assert h1 is not None
         sqlite_session.commit()
 
@@ -124,8 +120,8 @@ class TestLeaderLeaseAcquire:
                 "VALUES ('null_lease', NULL, :now, :exp, 1)"
             ),
             {
-                "now": datetime.now(timezone.utc),
-                "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+                "now": datetime.now(UTC),
+                "exp": datetime.now(UTC) + timedelta(hours=1),
             },
         )
         sqlite_session.commit()
@@ -160,9 +156,7 @@ class TestLeaderLeaseRenew:
         assert handle is not None
         sqlite_session.commit()
 
-        ll.acquire(
-            sqlite_session, "test_lease", holder_id="holder2"
-        )
+        ll.acquire(sqlite_session, "test_lease", holder_id="holder2")
         sqlite_session.commit()
 
         with pytest.raises(ll.LeaseLostError, match="renewal failed"):
@@ -248,9 +242,7 @@ class TestLeaderLeaseIsLeader:
         assert handle is not None
         sqlite_session.commit()
 
-        sqlite_session.execute(
-            text("DELETE FROM leader_leases WHERE lease_name = 'test_lease'")
-        )
+        sqlite_session.execute(text("DELETE FROM leader_leases WHERE lease_name = 'test_lease'"))
         sqlite_session.commit()
 
         assert ll.is_leader(sqlite_session, handle) is False
@@ -272,9 +264,11 @@ class TestLeaderLeaseWaitForLeader:
 
     def test_wait_for_leader_immediate(self, sqlite_session):
         """wait_for_leader succeeds immediately on fresh lease."""
+
         def factory():
-            from sqlalchemy.orm import sessionmaker
             from sqlalchemy import create_engine
+            from sqlalchemy.orm import sessionmaker
+
             engine = create_engine("sqlite:///:memory:")
             Base.metadata.create_all(engine)
             return sessionmaker(bind=engine)()
@@ -285,8 +279,8 @@ class TestLeaderLeaseWaitForLeader:
                 lease_name="test",
                 holder_id="holder",
                 ttl_seconds=60,
-                acquired_at=datetime.now(timezone.utc),
-                expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+                acquired_at=datetime.now(UTC),
+                expires_at=datetime.now(UTC) + timedelta(seconds=60),
                 version=1,
             ),
         ):
@@ -295,6 +289,7 @@ class TestLeaderLeaseWaitForLeader:
 
     def test_wait_for_leader_max_attempts(self, sqlite_session):
         """wait_for_leader raises after max_attempts."""
+
         def factory():
             return sqlite_session
 

@@ -1,5 +1,4 @@
-"""
-RLS-wired, app-context-free penguin-dal accessor for background/worker code.
+"""RLS-wired, app-context-free penguin-dal accessor for background/worker code.
 
 Regression: gh-22 (DB pool consolidation). Prior to this fix, gough ran TWO
 independent penguin-dal connection pools:
@@ -65,8 +64,8 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator, Optional
 
 from penguin_dal import DB
 from penguintechinc_utils import get_logger
@@ -81,8 +80,8 @@ _thread_local = threading.local()
 
 
 def init_db(
-    database_url: Optional[str] = None,
-    pool_size: Optional[int] = None,
+    database_url: str | None = None,
+    pool_size: int | None = None,
 ) -> DB:
     """Build a new RLS-wired penguin-dal ``DB`` instance, no app context required.
 
@@ -124,8 +123,7 @@ def init_db(
     resolved_pool_size = pool_size if pool_size is not None else Config.DB_POOL_SIZE
 
     logger.info(
-        f"Initializing app.db.database penguin-dal pool "
-        f"(pool_size={resolved_pool_size}, RLS-wired)"
+        f"Initializing app.db.database penguin-dal pool (pool_size={resolved_pool_size}, RLS-wired)"
     )
 
     db = DB(sa_uri, pool_size=resolved_pool_size)
@@ -146,19 +144,18 @@ def get_db() -> DB:
         penguin-dal ``DB`` instance for the current thread. Lazily built on
         first call per thread via ``init_db()``.
     """
-    if not hasattr(_thread_local, 'db') or _thread_local.db is None:
+    if not hasattr(_thread_local, "db") or _thread_local.db is None:
         _thread_local.db = init_db()
 
     return _thread_local.db
 
 
 def close_db() -> None:
-    """
-    Close thread-local database connection.
+    """Close thread-local database connection.
 
     Safe to call multiple times.
     """
-    if hasattr(_thread_local, 'db') and _thread_local.db is not None:
+    if hasattr(_thread_local, "db") and _thread_local.db is not None:
         try:
             _thread_local.db.close()
             logger.debug("Database connection closed")
@@ -170,8 +167,7 @@ def close_db() -> None:
 
 @contextmanager
 def get_db_context() -> Iterator[DB]:
-    """
-    Context manager for database connections.
+    """Context manager for database connections.
 
     Usage:
         with get_db_context() as db:

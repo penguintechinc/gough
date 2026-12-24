@@ -113,11 +113,13 @@ async def list_providers():
     # Project onto API-safe fields -- never return the raw row.
     providers = [_provider_public(p) for p in providers]
 
-    return jsonify({
-        "providers": providers,
-        "count": len(providers),
-        "available_types": list_available_providers(),
-    }), 200
+    return jsonify(
+        {
+            "providers": providers,
+            "count": len(providers),
+            "available_types": list_available_providers(),
+        }
+    ), 200
 
 
 @clouds_bp.route("/", methods=["POST"])
@@ -153,25 +155,31 @@ async def add_provider():
         return jsonify({"error": "Provider type required"}), 400
 
     if provider_type not in CLOUD_REGISTRY:
-        return jsonify({
-            "error": f"Unknown provider type: {provider_type}",
-            "available": list(CLOUD_REGISTRY.keys()),
-        }), 400
+        return jsonify(
+            {
+                "error": f"Unknown provider type: {provider_type}",
+                "available": list(CLOUD_REGISTRY.keys()),
+            }
+        ), 400
 
     # Validate by attempting to authenticate
     try:
         provider = get_cloud_provider(provider_type, config)
         provider.authenticate()
     except CloudAuthError as e:
-        return jsonify({
-            "error": f"Authentication failed: {e}",
-            "status": "auth_error",
-        }), 400
+        return jsonify(
+            {
+                "error": f"Authentication failed: {e}",
+                "status": "auth_error",
+            }
+        ), 400
     except CloudError as e:
-        return jsonify({
-            "error": f"Provider configuration error: {e}",
-            "status": "config_error",
-        }), 400
+        return jsonify(
+            {
+                "error": f"Provider configuration error: {e}",
+                "status": "config_error",
+            }
+        ), 400
 
     # Store in database
     db = get_db()
@@ -203,16 +211,18 @@ async def add_provider():
 
     log.info(f"Cloud provider created: {name} ({provider_type})")
 
-    return jsonify({
-        "message": "Provider created successfully",
-        "provider": {
-            "id": provider_id,
-            "name": name,
-            "provider_type": provider_type,
-            "status": "connected",
-            "enabled": enabled,
-        },
-    }), 201
+    return jsonify(
+        {
+            "message": "Provider created successfully",
+            "provider": {
+                "id": provider_id,
+                "name": name,
+                "provider_type": provider_type,
+                "status": "connected",
+                "enabled": enabled,
+            },
+        }
+    ), 201
 
 
 @clouds_bp.route("/<int:provider_id>", methods=["GET"])
@@ -337,10 +347,12 @@ async def delete_provider(provider_id: int):
 
     machine_count = await run_db(_count_machines)
     if machine_count > 0:
-        return jsonify({
-            "error": f"Cannot delete provider with {machine_count} machines",
-            "hint": "Delete or migrate machines first",
-        }), 409
+        return jsonify(
+            {
+                "error": f"Cannot delete provider with {machine_count} machines",
+                "hint": "Delete or migrate machines first",
+            }
+        ), 409
 
     # Regression: gh-22. delete + commit is one unit of work -- stays in
     # one run_db() closure per the house rule.
@@ -392,10 +404,12 @@ async def test_provider(provider_id: int):
         # Update status
         await run_db(lambda: _set_status("connected"))
 
-        return jsonify({
-            "status": "connected",
-            "message": "Connection successful",
-        }), 200
+        return jsonify(
+            {
+                "status": "connected",
+                "message": "Connection successful",
+            }
+        ), 200
 
     except CloudAuthError as e:
         await run_db(lambda: _set_status("auth_error"))
@@ -453,11 +467,13 @@ async def list_machines(provider_id: int):
             # not left blocking the event loop inline (gh-22).
             await run_db(lambda: _sync_machines_to_db(db, provider_id, machines))
 
-            return jsonify({
-                "machines": [m.to_dict() for m in machines],
-                "count": len(machines),
-                "source": "cloud_api",
-            }), 200
+            return jsonify(
+                {
+                    "machines": [m.to_dict() for m in machines],
+                    "count": len(machines),
+                    "source": "cloud_api",
+                }
+            ), 200
 
         except CloudError as e:
             log.error(f"Error listing machines from cloud: {e}")
@@ -469,11 +485,13 @@ async def list_machines(provider_id: int):
 
     machines = await run_db(_fetch_machines)
 
-    return jsonify({
-        "machines": machines,
-        "count": len(machines),
-        "source": "database",
-    }), 200
+    return jsonify(
+        {
+            "machines": machines,
+            "count": len(machines),
+            "source": "database",
+        }
+    ), 200
 
 
 @clouds_bp.route("/<int:provider_id>/machines", methods=["POST"])
@@ -680,8 +698,8 @@ async def destroy_machine(provider_id: int, machine_id: str):
         # unit of work -- stays in one run_db() closure.
         def _delete_machine() -> None:
             db(
-                (db.cloud_machines.provider_id == provider_id) & (
-                    db.cloud_machines.external_id == machine_id)
+                (db.cloud_machines.provider_id == provider_id)
+                & (db.cloud_machines.external_id == machine_id)
             ).delete()
             db.commit()
 
@@ -733,8 +751,8 @@ async def start_machine(provider_id: int, machine_id: str):
         # of work -- stays in one run_db() closure.
         def _mark_running() -> None:
             db(
-                (db.cloud_machines.provider_id == provider_id) & (
-                    db.cloud_machines.external_id == machine_id)
+                (db.cloud_machines.provider_id == provider_id)
+                & (db.cloud_machines.external_id == machine_id)
             ).update(status="running")
             db.commit()
 
@@ -784,8 +802,8 @@ async def stop_machine(provider_id: int, machine_id: str):
         # of work -- stays in one run_db() closure.
         def _mark_stopped() -> None:
             db(
-                (db.cloud_machines.provider_id == provider_id) & (
-                    db.cloud_machines.external_id == machine_id)
+                (db.cloud_machines.provider_id == provider_id)
+                & (db.cloud_machines.external_id == machine_id)
             ).update(status="stopped")
             db.commit()
 
@@ -963,8 +981,7 @@ def _sync_machines_to_db(db, provider_id: int, machines: list) -> None:
     """
     # Get existing machines
     existing = {
-        m.external_id: m.id
-        for m in db(db.cloud_machines.provider_id == provider_id).select()
+        m.external_id: m.id for m in db(db.cloud_machines.provider_id == provider_id).select()
     }
 
     cloud_ids = set()
@@ -986,21 +1003,23 @@ def _sync_machines_to_db(db, provider_id: int, machines: list) -> None:
                 tags=machine.tags,
             )
         else:
-            new_rows.append({
-                "provider_id": provider_id,
-                "external_id": machine.id,
-                "hostname": machine.name,
-                "status": machine.state.value,
-                "zone": machine.region,
-                "os_image": machine.image,
-                "machine_type": machine.size,
-                "public_ips": machine.public_ips,
-                "private_ips": machine.private_ips,
-                "ip_address": _primary_ip(machine.public_ips),
-                "private_ip": _primary_ip(machine.private_ips),
-                "tags": machine.tags,
-                "metadata": machine.extra,
-            })
+            new_rows.append(
+                {
+                    "provider_id": provider_id,
+                    "external_id": machine.id,
+                    "hostname": machine.name,
+                    "status": machine.state.value,
+                    "zone": machine.region,
+                    "os_image": machine.image,
+                    "machine_type": machine.size,
+                    "public_ips": machine.public_ips,
+                    "private_ips": machine.private_ips,
+                    "ip_address": _primary_ip(machine.public_ips),
+                    "private_ip": _primary_ip(machine.private_ips),
+                    "tags": machine.tags,
+                    "metadata": machine.extra,
+                }
+            )
 
     if new_rows:
         db.cloud_machines.bulk_insert(new_rows)

@@ -239,7 +239,9 @@ def validate_join_material_payload(
     if not _CA_HASH_RE.fullmatch(ca_cert_hash):
         raise BiomeOrchestrationError("join-material ca_cert_hash must be sha256:<64 hex>")
     if cert_key is not None and not _CERT_KEY_RE.fullmatch(cert_key):
-        raise BiomeOrchestrationError("join-material certificate_key must be 64 lowercase hex chars")
+        raise BiomeOrchestrationError(
+            "join-material certificate_key must be 64 lowercase hex chars"
+        )
     if not cilium_version:
         raise BiomeOrchestrationError("join-material cilium_version is required")
 

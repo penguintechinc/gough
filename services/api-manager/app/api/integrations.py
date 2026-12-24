@@ -19,12 +19,11 @@ license-server, waddlebot.
 
 from __future__ import annotations
 
-import asyncio
+import dataclasses
 import logging
 import os
-import dataclasses
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 from quart import Blueprint, current_app, jsonify, request
@@ -32,13 +31,13 @@ from quart import Blueprint, current_app, jsonify, request
 from ..middleware import auth_required
 from ..security.scope_enforcement import require_scopes
 from ..workers.integration_provisioner import (
-    Credentials,
+    REQUIRED_SCOPES,
+    SUPPORTED_PRODUCTS,
     CredentialMissingError,
+    Credentials,
     IntegrationError,
     IntegrationProvisioner,
     ProductApiError,
-    REQUIRED_SCOPES,
-    SUPPORTED_PRODUCTS,
     UnsupportedProductError,
 )
 
@@ -139,9 +138,7 @@ _DEFAULT_ROWS: dict[str, IntegrationStatusRow] = {
 
 def _get_provisioner() -> IntegrationProvisioner:
     """Return the per-app IntegrationProvisioner, creating one if needed."""
-    prov: Optional[IntegrationProvisioner] = current_app.config.get(
-        "INTEGRATION_PROVISIONER"
-    )
+    prov: IntegrationProvisioner | None = current_app.config.get("INTEGRATION_PROVISIONER")
     if prov is None:
         from ..clients.vault import VaultClient
 
@@ -154,7 +151,7 @@ def _get_provisioner() -> IntegrationProvisioner:
     return prov
 
 
-def _validate_product(product: str) -> Optional[tuple[Any, int]]:
+def _validate_product(product: str) -> tuple[Any, int] | None:
     if product not in SUPPORTED_PRODUCTS:
         return (
             jsonify(
@@ -186,9 +183,7 @@ def _safe_credentials_view(creds: Credentials) -> dict[str, Any]:
     }
 
 
-async def _probe_integration_health(
-    product: str, creds: Optional[Credentials] = None
-) -> str:
+async def _probe_integration_health(product: str, creds: Credentials | None = None) -> str:
     """Probe integration health; return status: 'active', 'unreachable', 'unconfigured', or 'degraded'."""
     if not creds or not creds.client_secret:
         return "unconfigured"
@@ -213,7 +208,7 @@ async def _probe_integration_health(
                 return "active"
             else:
                 return "degraded"
-    except (httpx.NetworkError, asyncio.TimeoutError):
+    except (TimeoutError, httpx.NetworkError):
         return "unreachable"
     except Exception:
         return "degraded"

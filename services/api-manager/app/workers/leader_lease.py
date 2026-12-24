@@ -41,9 +41,10 @@ import os
 import socket
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Optional, cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from penguin_dal import DB
 
@@ -59,7 +60,6 @@ def _default_holder_id() -> str:
     The random suffix prevents two replicas with identical hostname+pid
     (rare but seen in container orchestrators) from looking identical.
     """
-
     hostname = os.getenv("HOSTNAME") or socket.gethostname() or "unknown"
     return f"{hostname}/{os.getpid()}/{uuid.uuid4().hex[:8]}"
 
@@ -86,15 +86,15 @@ class LeaseLostError(LeaderLeaseError):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def acquire(
     db: DB,
     lease_name: str,
     ttl_seconds: int = DEFAULT_TTL_SECONDS,
-    holder_id: Optional[str] = None,
-) -> Optional[LeaderLeaseHandle]:
+    holder_id: str | None = None,
+) -> LeaderLeaseHandle | None:
     """Attempt to acquire ``lease_name``. Returns a handle on success, else ``None``.
 
     Acquisition succeeds when the row is missing, the holder is null, the
@@ -102,7 +102,6 @@ def acquire(
     ``version`` (optimistic CAS) -- see module docstring for why no explicit
     transaction is needed to make this safe under concurrent callers.
     """
-
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
 
@@ -119,7 +118,7 @@ def acquire(
         "list[dict[str, Any]]",
         db.executesql(select_sql, {"name": lease_name}, as_dict=True),
     )
-    existing_row: Optional[dict[str, Any]] = existing_rows[0] if existing_rows else None
+    existing_row: dict[str, Any] | None = existing_rows[0] if existing_rows else None
 
     if existing_row is None:
         # Race-safe insert: another writer may insert between SELECT and INSERT,
@@ -210,7 +209,6 @@ def renew(db: DB, handle: LeaderLeaseHandle) -> LeaderLeaseHandle:
 
     Returns a new handle reflecting the bumped version + expiry.
     """
-
     now = _now()
     new_expires = now + timedelta(seconds=handle.ttl_seconds)
     new_version = handle.version + 1
@@ -251,7 +249,6 @@ def release(db: DB, handle: LeaderLeaseHandle) -> bool:
     """Release the lease by clearing the holder. Returns ``True`` on success,
     ``False`` if we no longer held it (already-stolen lease).
     """
-
     rowcount = cast(
         int,
         db.executesql(
@@ -276,12 +273,10 @@ def is_leader(db: DB, handle: LeaderLeaseHandle) -> bool:
 
     Used by leader-only workers to short-circuit before touching shared state.
     """
-
     rows = cast(
         "list[dict[str, Any]]",
         db.executesql(
-            "SELECT holder_id, expires_at, version FROM leader_leases "
-            "WHERE lease_name = %(name)s",
+            "SELECT holder_id, expires_at, version FROM leader_leases WHERE lease_name = %(name)s",
             {"name": handle.lease_name},
             as_dict=True,
         ),
@@ -306,8 +301,8 @@ def wait_for_leader(
     lease_name: str,
     ttl_seconds: int = DEFAULT_TTL_SECONDS,
     poll_interval_seconds: float = 15.0,
-    holder_id: Optional[str] = None,
-    max_attempts: Optional[int] = None,
+    holder_id: str | None = None,
+    max_attempts: int | None = None,
 ) -> LeaderLeaseHandle:
     """Block-and-poll until we successfully acquire the lease.
 
@@ -319,7 +314,6 @@ def wait_for_leader(
     Mostly used in tests / single-leader daemons. The audit_chain_writer
     background loop uses :func:`acquire` directly with its own backoff.
     """
-
     attempts = 0
     holder = holder_id or _default_holder_id()
     while True:

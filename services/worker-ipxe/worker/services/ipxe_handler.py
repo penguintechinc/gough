@@ -1,12 +1,10 @@
-"""
-iPXE script generation and cloud-init handling.
+"""iPXE script generation and cloud-init handling.
 
 Queries api-manager for machine state and generates appropriate boot scripts.
 """
 
-import structlog
 import httpx
-from typing import Optional
+import structlog
 
 from worker.config import WorkerConfig
 from worker.enrollment import EnrollmentManager
@@ -22,8 +20,7 @@ class IPXEHandler:
         self.enrollment = enrollment
 
     async def generate_script(self, mac: str) -> str:
-        """
-        Generate iPXE boot script for machine by MAC address.
+        """Generate iPXE boot script for machine by MAC address.
 
         Queries api-manager for machine state and returns appropriate script.
         """
@@ -72,8 +69,7 @@ class IPXEHandler:
             return self._generate_error_script(str(e))
 
     def _generate_discovery_script(self, mac: str) -> str:
-        """
-        Generate discovery iPXE script for unknown machines.
+        """Generate discovery iPXE script for unknown machines.
 
         Boots into a minimal discovery image that reports hardware info.
         """
@@ -121,8 +117,7 @@ shell
         return script
 
     async def get_cloud_init_metadata(self, machine_id: str) -> str:
-        """
-        Fetch cloud-init metadata for machine.
+        """Fetch cloud-init metadata for machine.
 
         Returns YAML metadata for cloud-init datasource.
         """
@@ -148,8 +143,7 @@ shell
             return "instance-id: error\nlocal-hostname: unknown\n"
 
     async def get_cloud_init_userdata(self, machine_id: str) -> str:
-        """
-        Fetch cloud-init user-data for machine.
+        """Fetch cloud-init user-data for machine.
 
         Returns merged cloud-init YAML with all biomes applied.
         """

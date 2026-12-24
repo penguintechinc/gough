@@ -14,19 +14,21 @@ Coverage:
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
-
-from app.clients import waddleai as waddleai_module
+from app.clients.vault import (
+    VaultError,
+    VaultKvReadResponse,
+    VaultPermissionDenied,
+    VaultSealedError,
+)
 from app.clients.waddleai import (
-    ALLOWED_HORIZON_DAYS,
     ClusterAggregate,
     ForecastBundle,
     MetricSample,
@@ -35,16 +37,8 @@ from app.clients.waddleai import (
     WaddleAIClient,
     WaddleAIConfigError,
     WaddleAIDegradedResponse,
-    WaddleAISigningError,
     WaddleAIUnavailableResponse,
 )
-from app.clients.vault import (
-    VaultError,
-    VaultKvReadResponse,
-    VaultPermissionDenied,
-    VaultSealedError,
-)
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -149,12 +143,12 @@ class TestModels:
         with pytest.raises(Exception):
             ForecastBundle(
                 horizon_days=5,
-                generated_at=datetime.now(timezone.utc),
+                generated_at=datetime.now(UTC),
                 cluster=cluster,
             )
         bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             cluster=cluster,
         )
         assert bundle.horizon_days == 7
@@ -175,7 +169,7 @@ class TestModels:
             node_id=1,
             metric_name="cpu_pct",
             value=42.0,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             labels={"core": "0"},
         )
         d = s.model_dump(mode="json")
@@ -207,36 +201,28 @@ class TestConstruction:
 
 class TestCredentials:
     @pytest.mark.asyncio
-    async def test_credentials_missing_path(
-        self, make_client, vault_stub: MagicMock
-    ) -> None:
+    async def test_credentials_missing_path(self, make_client, vault_stub: MagicMock) -> None:
         vault_stub.kv_read.return_value = VaultKvReadResponse(data={})
         c = make_client(lambda r: httpx.Response(200, json={}))
         with pytest.raises(WaddleAIConfigError):
             await c.forecast()
 
     @pytest.mark.asyncio
-    async def test_credentials_permission_denied(
-        self, make_client, vault_stub: MagicMock
-    ) -> None:
+    async def test_credentials_permission_denied(self, make_client, vault_stub: MagicMock) -> None:
         vault_stub.kv_read.side_effect = VaultPermissionDenied("forbidden")
         c = make_client(lambda r: httpx.Response(200, json={}))
         with pytest.raises(WaddleAIConfigError):
             await c.forecast()
 
     @pytest.mark.asyncio
-    async def test_credentials_vault_sealed(
-        self, make_client, vault_stub: MagicMock
-    ) -> None:
+    async def test_credentials_vault_sealed(self, make_client, vault_stub: MagicMock) -> None:
         vault_stub.kv_read.side_effect = VaultSealedError("sealed")
         c = make_client(lambda r: httpx.Response(200, json={}))
         with pytest.raises(WaddleAIConfigError):
             await c.forecast()
 
     @pytest.mark.asyncio
-    async def test_credentials_other_vault_error(
-        self, make_client, vault_stub: MagicMock
-    ) -> None:
+    async def test_credentials_other_vault_error(self, make_client, vault_stub: MagicMock) -> None:
         vault_stub.kv_read.side_effect = VaultError("boom")
         c = make_client(lambda r: httpx.Response(200, json={}))
         with pytest.raises(WaddleAIConfigError):
@@ -277,9 +263,7 @@ class TestCredentials:
 
 class TestJwtMinting:
     @pytest.mark.asyncio
-    async def test_jwt_attached_to_request(
-        self, make_client, vault_stub: MagicMock
-    ) -> None:
+    async def test_jwt_attached_to_request(self, make_client, vault_stub: MagicMock) -> None:
         captured: dict[str, Any] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -296,7 +280,7 @@ class TestJwtMinting:
         assert captured["auth"].startswith("Bearer ")
         assert captured["cluster"] == "dal2"
 
-        token = captured["auth"][len("Bearer "):]
+        token = captured["auth"][len("Bearer ") :]
         parts = token.split(".")
         assert len(parts) == 3
         header_json = json.loads(_b64url_decode(parts[0]))
@@ -324,9 +308,7 @@ class TestJwtMinting:
         assert "jwt_signing_failed" in result.diagnostic
 
     @pytest.mark.asyncio
-    async def test_jwt_strips_vault_prefix(
-        self, make_client, vault_stub: MagicMock
-    ) -> None:
+    async def test_jwt_strips_vault_prefix(self, make_client, vault_stub: MagicMock) -> None:
         captured: dict[str, Any] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -335,7 +317,7 @@ class TestJwtMinting:
 
         c = make_client(handler)
         await c.forecast()
-        token = captured["auth"][len("Bearer "):]
+        token = captured["auth"][len("Bearer ") :]
         sig = token.split(".")[2]
         # Original Vault output: vault:v1:c2lnX2Jhc2U2NA → strip prefix.
         assert sig == "c2lnX2Jhc2U2NA"
@@ -490,7 +472,9 @@ class TestForecast:
     @pytest.mark.asyncio
     async def test_invalid_json_body(self, make_client) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, content=b"not-json", headers={"content-type": "application/json"})
+            return httpx.Response(
+                200, content=b"not-json", headers={"content-type": "application/json"}
+            )
 
         c = make_client(handler)
         result = await c.forecast()
@@ -564,7 +548,7 @@ class TestIngestMetrics:
             node_id=1,
             metric_name="cpu_pct",
             value=10.0,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         result = await c.ingest_metrics([sample])
         assert result is None
@@ -580,7 +564,7 @@ class TestIngestMetrics:
             node_id=1,
             metric_name="cpu",
             value=1.0,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         result = await c.ingest_metrics([sample])
         assert isinstance(result, WaddleAIDegradedResponse)
@@ -595,7 +579,7 @@ class TestIngestMetrics:
             node_id=1,
             metric_name="cpu",
             value=1.0,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         result = await c.ingest_metrics([sample])
         assert isinstance(result, WaddleAIUnavailableResponse)
@@ -620,9 +604,7 @@ class TestAclose:
         assert c._http is None
 
     @pytest.mark.asyncio
-    async def test_aclose_no_op_when_not_owned(
-        self, vault_stub: MagicMock
-    ) -> None:
+    async def test_aclose_no_op_when_not_owned(self, vault_stub: MagicMock) -> None:
         http = httpx.AsyncClient()
         c = WaddleAIClient(
             endpoint="https://x",
@@ -649,7 +631,7 @@ def _b64url_decode(s: str) -> bytes:
 def _sample_forecast_payload(horizon_days: int) -> dict[str, Any]:
     return {
         "horizon_days": horizon_days,
-        "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "confidence": "high",
         "per_node": [
             {

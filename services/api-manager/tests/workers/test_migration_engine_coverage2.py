@@ -2,26 +2,21 @@
 
 from __future__ import annotations
 
-import pytest
-
 from app.workers.migration_engine import (
-    validate_policy_patch,
-    validate_combination,
-    NodeSnapshot,
     BiomeSnapshot,
     ClusterState,
-    MigrationPolicy,
     MigrationPlan,
-    Violation,
+    MigrationPolicy,
+    NodeSnapshot,
     SafetyResult,
-    evaluate,
+    Violation,
     _violates_headroom,
-    _ready_nodes,
-    _candidate_nodes,
-    violations_to_dicts,
+    evaluate,
     safety_result_to_dict,
+    validate_combination,
+    validate_policy_patch,
+    violations_to_dicts,
 )
-
 
 # ============================================================================
 # Validation Tests (lines 159-164, 167-173, 178-183, 196-201, 203)

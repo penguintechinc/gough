@@ -15,19 +15,16 @@ Covers:
 from __future__ import annotations
 
 import base64
-import importlib
 import json
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from quart import Quart, g
-
 from app.api import audit as audit_module
 from app.api.audit import (
     DEFAULT_MFA_REQUIRED_LANES,
@@ -38,6 +35,7 @@ from app.api.audit import (
 )
 from app.security.credentials import CredentialType, Principal
 from app.security.tenant import TenantContext
+from quart import Quart, g
 
 # =============================================================================
 # Fixtures
@@ -51,26 +49,26 @@ class FakeAuditRow:
     id: uuid.UUID
     ts: datetime
     cluster_id: str
-    tenant_id: Optional[str]
+    tenant_id: str | None
     actor_sub: str
     actor_scope: list[str]
     action: str
     resource_kind: str
-    resource_id: Optional[str] = None
-    before_json: Optional[dict] = None
-    after_json: Optional[dict] = None
-    request_id: Optional[str] = None
-    source_ip: Optional[str] = None
-    user_agent: Optional[str] = None
+    resource_id: str | None = None
+    before_json: dict | None = None
+    after_json: dict | None = None
+    request_id: str | None = None
+    source_ip: str | None = None
+    user_agent: str | None = None
     prev_hash: bytes = field(default=b"\x00" * 32)
     hash: bytes = field(default=b"\x11" * 32)
-    signature: Optional[bytes] = None
+    signature: bytes | None = None
 
 
 def _make_row(**overrides: Any) -> FakeAuditRow:
     base = dict(
         id=uuid.uuid4(),
-        ts=datetime.now(timezone.utc),
+        ts=datetime.now(UTC),
         cluster_id="test-cluster",
         tenant_id="acme",
         actor_sub="alice@acme",
@@ -94,7 +92,7 @@ def _seed_audit_event(dal_db: Any, **overrides: Any) -> str:
     """
     base: dict[str, Any] = dict(
         id=str(uuid.uuid4()),
-        ts=datetime.now(timezone.utc),
+        ts=datetime.now(UTC),
         cluster_id="test-cluster",
         tenant_id="acme",
         actor_sub="alice@acme",
@@ -114,17 +112,17 @@ class FakeQuery:
     def __init__(self, rows: list[Any]) -> None:
         self._rows = list(rows)
 
-    def filter(self, *_: Any) -> "FakeQuery":
+    def filter(self, *_: Any) -> FakeQuery:
         return self
 
-    def order_by(self, *_: Any) -> "FakeQuery":
+    def order_by(self, *_: Any) -> FakeQuery:
         return self
 
-    def limit(self, n: int) -> "FakeQuery":
+    def limit(self, n: int) -> FakeQuery:
         self._rows = self._rows[:n]
         return self
 
-    def yield_per(self, _n: int) -> "FakeQuery":
+    def yield_per(self, _n: int) -> FakeQuery:
         return self
 
     def all(self) -> list[Any]:
@@ -144,7 +142,7 @@ class _FakeTx:
     ``INSERT`` (recorded, not persisted anywhere real).
     """
 
-    def __init__(self, session: "FakeSession") -> None:
+    def __init__(self, session: FakeSession) -> None:
         self._session = session
 
     def executesql(self, query: str, placeholders: Any = None, **_: Any) -> Any:
@@ -181,7 +179,7 @@ class FakeSession:
         return _FakeTx(self).executesql(query, placeholders, **kwargs)
 
     @contextmanager
-    def transaction(self) -> Iterator["_FakeTx"]:
+    def transaction(self) -> Iterator[_FakeTx]:
         yield _FakeTx(self)
 
     def query(self, _model: Any) -> FakeQuery:
@@ -197,7 +195,7 @@ class FakeSession:
 def _principal(
     *,
     tenant: str = "acme",
-    scopes: Optional[set[str]] = None,
+    scopes: set[str] | None = None,
     mfa: bool = False,
     sub: str = "alice@acme",
 ) -> Principal:
@@ -228,11 +226,11 @@ def _build_app(
     *,
     rows: list[Any],
     principal: Principal,
-    verify_result: Optional[dict[str, Any]] = None,
-    mfa_lane: Optional[str] = None,
-    nats_client: Optional[Any] = None,
-    dal_db: Optional[Any] = None,
-    monkeypatch: Optional[pytest.MonkeyPatch] = None,
+    verify_result: dict[str, Any] | None = None,
+    mfa_lane: str | None = None,
+    nats_client: Any | None = None,
+    dal_db: Any | None = None,
+    monkeypatch: pytest.MonkeyPatch | None = None,
     rls_scoped: bool = False,
 ) -> Quart:
     """Build a Quart app with ``audit_bp`` registered.
@@ -452,9 +450,7 @@ class TestListAuditEvents:
         assert body_b["items"][0]["action"] == "b.action"
         assert all(item["tenant_id"] == "tenant-b" for item in body_b["items"])
 
-    async def test_list_format_jsonl(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_list_format_jsonl(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         _seed_audit_event(pg_db, tenant_id="acme")
         _seed_audit_event(pg_db, tenant_id="acme")
         app = _build_app(
@@ -495,9 +491,7 @@ class TestListAuditEvents:
         _seed_audit_event(pg_db, tenant_id="acme", cluster_id="other-cluster")
         app = _build_app(
             rows=[],
-            principal=_principal(
-                scopes={"gough.audit.read", "gough.cluster.superadmin"}
-            ),
+            principal=_principal(scopes={"gough.audit.read", "gough.cluster.superadmin"}),
             dal_db=pg_db,
             monkeypatch=monkeypatch,
         )
@@ -513,9 +507,7 @@ class TestListAuditEvents:
         resp = await client.get("/api/v1/audit/events?cursor=not-a-uuid")
         assert resp.status_code == 400
 
-    async def test_list_filters_dont_500(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_list_filters_dont_500(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         _seed_audit_event(
             pg_db,
             tenant_id="acme",
@@ -699,9 +691,7 @@ class TestStreamAuditEventsJsonl:
     async def _collect(self, gen: Any) -> list[bytes]:
         return [chunk async for chunk in gen]
 
-    async def test_stream_yields_one_line_per_row_plus_signature(
-        self, pg_db: Any
-    ) -> None:
+    async def test_stream_yields_one_line_per_row_plus_signature(self, pg_db: Any) -> None:
         _seed_audit_event(pg_db)
         _seed_audit_event(pg_db)
         vault = MagicMock()
@@ -924,9 +914,7 @@ class TestExportAuditLog:
         ``app.security.audit_chain``'s module docstring -- not exercised
         here; this test is only about the self-audit-write's isolation.
         """
-        principal = _principal(
-            scopes={"gough.cluster.superadmin"}, mfa=True, tenant="tenant-a"
-        )
+        principal = _principal(scopes={"gough.cluster.superadmin"}, mfa=True, tenant="tenant-a")
         app = _build_app(
             rows=[],
             principal=principal,

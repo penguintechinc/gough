@@ -7,8 +7,9 @@ import asyncio
 import logging
 import signal
 import sys
+from typing import Any
+
 from penguintechinc_utils import get_logger
-from typing import Any, Dict
 
 from .auth import AgentAuth
 from .cert_validator import CertificateValidator
@@ -130,7 +131,7 @@ class GoughAgent:
 
         log.info("Gough Access Agent stopped")
 
-    def _handle_server_command(self, command: Dict[str, Any]) -> None:
+    def _handle_server_command(self, command: dict[str, Any]) -> None:
         """Handle command from management server.
 
         Args:

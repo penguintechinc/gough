@@ -102,7 +102,7 @@ class VaultClient:
         # Validate URL
         parsed = urlparse(self.addr)
         if parsed.scheme not in ("http", "https"):
-            raise ValueError(f"Invalid VAULT_ADDR: must start with http:// or https://")
+            raise ValueError("Invalid VAULT_ADDR: must start with http:// or https://")
 
         # Check for TLS skip
         skip_verify = os.getenv("VAULT_SKIP_VERIFY") == "1"
@@ -140,9 +140,7 @@ class VaultClient:
             logger.error("Vault is sealed or unreachable")
             raise VaultSealedError(str(e)) from e
 
-    def transit_encrypt(
-        self, key_name: str, plaintext: bytes
-    ) -> VaultTransitEncryptResponse:
+    def transit_encrypt(self, key_name: str, plaintext: bytes) -> VaultTransitEncryptResponse:
         """Encrypt data using Vault transit engine.
 
         Args:
@@ -244,7 +242,10 @@ class VaultClient:
         """
         b64_message = base64.b64encode(message).decode()
         resp = self._hvac_client.secrets.transit.verify_signed_data(
-            name=key_name, hash_input=b64_message, signature=signature, hash_algorithm=hash_algorithm
+            name=key_name,
+            hash_input=b64_message,
+            signature=signature,
+            hash_algorithm=hash_algorithm,
         )
         result = resp["data"]["valid"]
         logger.info(f"Transit verify result={result} for key={key_name}")

@@ -6,7 +6,6 @@ import base64
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from app.clients.cloud_kms import (
     CloudKMSClient,
     CloudKMSEncryptResult,
@@ -43,17 +42,13 @@ class TestCloudKMSClientInit:
 class TestCloudKMSClientFromEnv:
     """Test CloudKMSClient.from_env()."""
 
-    def test_from_env_missing_provider_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_from_env_missing_provider_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("GOUGH_CLOUD_KMS_PROVIDER", raising=False)
         monkeypatch.delenv("GOUGH_CLOUD_KMS_KEY_ID", raising=False)
         with pytest.raises(CloudKMSError, match="must both be"):
             CloudKMSClient.from_env()
 
-    def test_from_env_missing_key_id_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_from_env_missing_key_id_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GOUGH_CLOUD_KMS_PROVIDER", "aws")
         monkeypatch.delenv("GOUGH_CLOUD_KMS_KEY_ID", raising=False)
         with pytest.raises(CloudKMSError, match="must both be"):
@@ -99,15 +94,11 @@ class TestCloudKMSClientEncryptAWS:
             KeyId="arn:aws:kms:us-east-1:1:key/a", Plaintext=b"raw-luks-key"
         )
 
-    def test_encrypt_aws_lazily_constructs_client(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_encrypt_aws_lazily_constructs_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake_boto3_client = MagicMock()
         fake_boto3_client.encrypt.return_value = {"CiphertextBlob": b"x"}
         with patch("boto3.client", return_value=fake_boto3_client) as mock_boto3:
-            client = CloudKMSClient(
-                provider="aws", key_id="k1", region="eu-west-1"
-            )
+            client = CloudKMSClient(provider="aws", key_id="k1", region="eu-west-1")
             client.encrypt(b"raw")
         mock_boto3.assert_called_once_with("kms", region_name="eu-west-1")
 

@@ -4,15 +4,13 @@ Tests for audit logger initialization, database storage, NATS publishing failure
 and decorator error handling.
 """
 
-import pytest
-import json
-from unittest.mock import Mock, MagicMock, patch, AsyncMock
-from pathlib import Path
+from unittest.mock import MagicMock, patch
 
+import pytest
 from app.audit import (
-    AuditLogger,
     AuditEvent,
     AuditEventType,
+    AuditLogger,
     AuditSeverity,
     audit_action,
     get_audit_logger,
@@ -86,6 +84,7 @@ class TestNATSPublishingEdgeCases:
     def test_nats_asyncio_create_task_runtime_error(self):
         """Test RuntimeError when no event loop (288-293)."""
         import asyncio as _asyncio
+
         from quart import Quart
 
         logger = AuditLogger()

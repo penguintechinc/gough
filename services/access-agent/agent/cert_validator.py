@@ -10,7 +10,6 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
 
 import paramiko
 from paramiko.message import Message
@@ -24,7 +23,7 @@ class CertificateInfo:
 
     key_id: str
     serial: int
-    principals: List[str]
+    principals: list[str]
     valid_after: int  # Unix timestamp
     valid_before: int  # Unix timestamp
     cert_type: str  # "user" or "host"
@@ -43,6 +42,7 @@ class CertificateInfo:
 
 class CertificateValidationError(Exception):
     """Raised when certificate validation fails."""
+
     pass
 
 
@@ -56,7 +56,7 @@ class CertificateValidator:
             ca_public_key: SSH CA public key in OpenSSH format
         """
         self.ca_public_key = ca_public_key
-        self._ca_key_file: Optional[Path] = None
+        self._ca_key_file: Path | None = None
 
     def _ensure_ca_key_file(self) -> Path:
         """Ensure CA public key is written to temp file."""
@@ -64,9 +64,7 @@ class CertificateValidator:
             return self._ca_key_file
 
         # Write CA key to temp file (using NamedTemporaryFile for security)
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix="_ca.pub", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix="_ca.pub", delete=False) as f:
             f.write(self.ca_public_key)
             self._ca_key_file = Path(f.name)
         return self._ca_key_file
@@ -74,7 +72,7 @@ class CertificateValidator:
     def validate_certificate(
         self,
         certificate: str,
-        expected_principals: Optional[List[str]] = None,
+        expected_principals: list[str] | None = None,
     ) -> CertificateInfo:
         """Validate SSH certificate.
 
@@ -110,10 +108,7 @@ class CertificateValidator:
         # Verify signature with CA public key
         self._verify_signature(certificate)
 
-        log.info(
-            f"Validated certificate {cert_info.key_id} for "
-            f"principals {cert_info.principals}"
-        )
+        log.info(f"Validated certificate {cert_info.key_id} for principals {cert_info.principals}")
 
         return cert_info
 
@@ -129,9 +124,7 @@ class CertificateValidator:
         Raises:
             CertificateValidationError: If parsing fails
         """
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix="-cert.pub", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix="-cert.pub", delete=False) as f:
             f.write(certificate)
             cert_path = f.name
 
@@ -144,9 +137,7 @@ class CertificateValidator:
             )
 
             if result.returncode != 0:
-                raise CertificateValidationError(
-                    f"Failed to parse certificate: {result.stderr}"
-                )
+                raise CertificateValidationError(f"Failed to parse certificate: {result.stderr}")
 
             return self._parse_keygen_output(result.stdout)
 
@@ -166,7 +157,7 @@ class CertificateValidator:
         """
         key_id = ""
         serial = 0
-        principals: List[str] = []
+        principals: list[str] = []
         valid_after = 0
         valid_before = 0
         cert_type = "user"
@@ -188,7 +179,7 @@ class CertificateValidator:
                 start = line.find('"')
                 end = line.rfind('"')
                 if start != -1 and end != -1:
-                    key_id = line[start + 1:end]
+                    key_id = line[start + 1 : end]
 
             elif line.startswith("Serial:"):
                 try:
@@ -218,12 +209,9 @@ class CertificateValidator:
 
                     # Parse ISO timestamps
                     from datetime import datetime
-                    valid_after = int(
-                        datetime.fromisoformat(from_str).timestamp()
-                    )
-                    valid_before = int(
-                        datetime.fromisoformat(to_str).timestamp()
-                    )
+
+                    valid_after = int(datetime.fromisoformat(from_str).timestamp())
+                    valid_before = int(datetime.fromisoformat(to_str).timestamp())
                 except (ValueError, IndexError):
                     # Alternative format: forever or timestamp
                     pass
@@ -290,17 +278,17 @@ class CertificateValidator:
                 m.get_string()  # ec_point
             else:
                 raise CertificateValidationError(f"Unsupported certificate type: {cert_type}")
-            m.get_int64()   # serial
-            m.get_int()     # type
+            m.get_int64()  # serial
+            m.get_int()  # type
             m.get_string()  # key id
             m.get_string()  # valid principals
-            m.get_int64()   # valid after
-            m.get_int64()   # valid before
+            m.get_int64()  # valid after
+            m.get_int64()  # valid before
             m.get_string()  # critical options
             m.get_string()  # extensions
             m.get_string()  # reserved
             signing_key_blob = m.get_string()  # CA public key
-            signature_blob = m.get_string()    # CA signature (final field)
+            signature_blob = m.get_string()  # CA signature (final field)
 
             # The CA signs everything up to (but not including) the signature field.
             signed_data = cert_blob[: -(4 + len(signature_blob))]
@@ -324,10 +312,7 @@ class CertificateValidator:
         except CertificateValidationError:
             raise
         except Exception as e:  # noqa: BLE001 - fail closed on any parse/verify error
-            raise CertificateValidationError(
-                f"Certificate signature verification failed: {e}"
-            )
-
+            raise CertificateValidationError(f"Certificate signature verification failed: {e}")
 
     def cleanup(self) -> None:
         """Clean up temporary files."""

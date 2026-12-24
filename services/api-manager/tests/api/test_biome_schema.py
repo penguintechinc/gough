@@ -8,8 +8,6 @@ and ``POST /api/v1/nodes/{id}/biomes``.
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
-
 from app.api._biome_schema import (
     BiomeCreate,
     BiomeSignRequest,
@@ -18,6 +16,7 @@ from app.api._biome_schema import (
     ReadinessProbe,
     StorageRequirements,
 )
+from pydantic import ValidationError
 
 
 class TestBiomeCreateMinimal:
@@ -136,9 +135,7 @@ class TestBiomeCreateFullSpec:
 
 class TestReadinessProbe:
     def test_http_get_only_passes(self) -> None:
-        ReadinessProbe.model_validate(
-            {"httpGet": {"path": "/", "port": 80}}
-        )
+        ReadinessProbe.model_validate({"httpGet": {"path": "/", "port": 80}})
 
     def test_grpc_only_passes(self) -> None:
         ReadinessProbe.model_validate({"grpc": {"service": "Health", "port": 50051}})
@@ -197,9 +194,7 @@ class TestBiomeSignRequest:
 
     def test_extra_field_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            BiomeSignRequest.model_validate(
-                {"key_id": "k", "reason": "r", "extra": "no"}
-            )
+            BiomeSignRequest.model_validate({"key_id": "k", "reason": "r", "extra": "no"})
 
     def test_empty_key_id_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -247,6 +242,4 @@ class TestNodeBiomeAssignRequest:
 
     def test_negative_dependency_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            NodeBiomeAssignRequest.model_validate(
-                {"egg_id": 1, "depends_on_egg_instance_id": -1}
-            )
+            NodeBiomeAssignRequest.model_validate({"egg_id": 1, "depends_on_egg_instance_id": -1})

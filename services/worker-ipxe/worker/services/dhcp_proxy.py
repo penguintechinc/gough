@@ -1,5 +1,4 @@
-"""
-ProxyDHCP server for PXE boot (port 4011).
+"""ProxyDHCP server for PXE boot (port 4011).
 
 Responds to PXE requests with boot server information without assigning IPs.
 Works alongside existing DHCP server.
@@ -7,8 +6,8 @@ Works alongside existing DHCP server.
 
 import asyncio
 import struct
+
 import structlog
-from typing import Optional
 
 from worker.config import WorkerConfig
 
@@ -38,9 +37,9 @@ class DHCPProxyServer:
     def __init__(self, config: WorkerConfig):
         self.config = config
         self.running = False
-        self.transport: Optional[asyncio.DatagramTransport] = None
+        self.transport: asyncio.DatagramTransport | None = None
 
-    def _parse_dhcp_packet(self, data: bytes) -> Optional[dict]:
+    def _parse_dhcp_packet(self, data: bytes) -> dict | None:
         """Parse DHCP packet and extract relevant fields."""
         if len(data) < 240:
             return None
@@ -118,7 +117,7 @@ class DHCPProxyServer:
 
         # Addresses (all zero for ProxyDHCP)
         # Client hardware address
-        packet[28:28 + len(request["chaddr"])] = request["chaddr"]
+        packet[28 : 28 + len(request["chaddr"])] = request["chaddr"]
 
         # Magic cookie
         struct.pack_into("!I", packet, 236, 0x63825363)
@@ -148,9 +147,9 @@ class DHCPProxyServer:
         opts.append(self.DHCP_END)
 
         # Copy options to packet
-        packet[240:240 + len(opts)] = opts
+        packet[240 : 240 + len(opts)] = opts
 
-        return bytes(packet[:240 + len(opts)])
+        return bytes(packet[: 240 + len(opts)])
 
     class DHCPProxyProtocol(asyncio.DatagramProtocol):
         """Asyncio protocol for ProxyDHCP server."""

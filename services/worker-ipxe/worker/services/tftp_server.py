@@ -1,14 +1,14 @@
-"""
-TFTP server for serving iPXE boot binaries.
+"""TFTP server for serving iPXE boot binaries.
 
 Serves undionly.kpxe (BIOS) and ipxe.efi (UEFI) from local filesystem.
 """
 
 import asyncio
-import structlog
 from pathlib import Path
-from py3tftp.protocols import TFTPServerProtocol
+
+import structlog
 from py3tftp.file_io import FileReader
+from py3tftp.protocols import TFTPServerProtocol
 
 from worker.config import WorkerConfig
 

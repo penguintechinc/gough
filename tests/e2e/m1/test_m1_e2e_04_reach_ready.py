@@ -1,8 +1,9 @@
 """M1 E2E Test 04: Sim node reaches `ready` state."""
 
-import pytest
 import time
 import uuid
+
+import pytest
 
 
 def test_m1_e2e_04_reach_ready(primary_cluster, sim_node_factory, api_client):
@@ -39,7 +40,7 @@ def test_m1_e2e_04_reach_ready(primary_cluster, sim_node_factory, api_client):
     # Submit and approve disk plan
     disk_plan = {
         "node_id": node_id,
-        "disks": [{"serial": "DISK-SYSTEM-001", "action": "format_and_deploy"}]
+        "disks": [{"serial": "DISK-SYSTEM-001", "action": "format_and_deploy"}],
     }
 
     resp = api_client.post("/api/v1/plans", data=disk_plan, timeout=10)
@@ -73,7 +74,7 @@ def test_m1_e2e_04_reach_ready(primary_cluster, sim_node_factory, api_client):
 
                 # Check kubectl integration (mock in test env)
                 # In real environment, this would run: kubectl get nodes <node_name>
-                print(f"[m1-e2e-04] Node is kubectl-ready")
+                print("[m1-e2e-04] Node is kubectl-ready")
                 return  # Test passed
 
             elif state in ["failed", "error"]:

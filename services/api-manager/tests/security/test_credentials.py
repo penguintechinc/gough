@@ -2,34 +2,29 @@
 
 from __future__ import annotations
 
-import json
-from datetime import datetime, timezone, timedelta
-from unittest.mock import Mock, patch, MagicMock
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock, patch
 
+import jwt
 import pytest
+from app.security.credentials import (
+    CredentialType,
+    ExpiredCredentialError,
+    InvalidCredentialError,
+    MissingCredentialError,
+    OneTimeTokenReplayError,
+    Principal,
+    detect_credential_type,
+    validate_machine_jwt,
+    validate_one_time_bootstrap_token,
+    validate_service_svid,
+    validate_user_jwt,
+)
 from cryptography import x509
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID, ExtensionOID
-import jwt
-
-from app.security.credentials import (
-    CredentialType,
-    Principal,
-    CredentialError,
-    MissingCredentialError,
-    InvalidCredentialError,
-    ExpiredCredentialError,
-    OneTimeTokenReplayError,
-    detect_credential_type,
-    validate_user_jwt,
-    validate_machine_jwt,
-    validate_service_svid,
-    validate_one_time_bootstrap_token,
-)
-
+from cryptography.x509.oid import NameOID
 
 # ==============================================================================
 # Fixtures
@@ -102,8 +97,8 @@ def x509_cert_and_ca() -> tuple[str, str]:
         .issuer_name(ca_subject)
         .public_key(ca_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
-        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=365))
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .sign(ca_key, hashes.SHA256(), default_backend())
     )
@@ -118,12 +113,12 @@ def x509_cert_and_ca() -> tuple[str, str]:
         .issuer_name(ca_subject)
         .public_key(leaf_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
-        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=365))
         .add_extension(
-            x509.SubjectAlternativeName([
-                x509.UniformResourceIdentifier("spiffe://test.local/test-service")
-            ]),
+            x509.SubjectAlternativeName(
+                [x509.UniformResourceIdentifier("spiffe://test.local/test-service")]
+            ),
             critical=False,
         )
         .sign(ca_key, hashes.SHA256(), default_backend())
@@ -230,9 +225,7 @@ def test_forged_token_routed_but_rejected_by_real_verifier() -> None:
     assert cred_type == CredentialType.USER_JWT
 
     with pytest.raises(InvalidCredentialError, match="No JWKS keys"):
-        validate_user_jwt(
-            token, [], audience="test-api", issuer="https://auth.example.com"
-        )
+        validate_user_jwt(token, [], audience="test-api", issuer="https://auth.example.com")
 
 
 # ==============================================================================
@@ -248,8 +241,8 @@ def test_validate_user_jwt_pass(rsa_key_pair: tuple[str, str]) -> None:
         "sub": "user:john@example.com",
         "aud": "test-api",
         "iss": "https://auth.example.com",
-        "iat": int(datetime.now(timezone.utc).timestamp()),
-        "exp": int((datetime.now(timezone.utc) + timedelta(hours=1)).timestamp()),
+        "iat": int(datetime.now(UTC).timestamp()),
+        "exp": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
         "scope": "gough.biomes.read gough.biomes.author",
         "tenant": "tenant-123",
     }
@@ -342,8 +335,8 @@ def test_validate_machine_jwt_requires_machine_prefix() -> None:
         "sub": "machine:backend-service",
         "aud": "test-api",
         "iss": "https://auth.example.com",
-        "iat": int(datetime.now(timezone.utc).timestamp()),
-        "exp": int((datetime.now(timezone.utc) + timedelta(hours=1)).timestamp()),
+        "iat": int(datetime.now(UTC).timestamp()),
+        "exp": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
     }
 
     with patch("app.security.credentials.validate_user_jwt") as mock_validate:
@@ -437,7 +430,7 @@ def test_validate_one_time_bootstrap_first_use_pass(
     mock_redis_client: Mock,
 ) -> None:
     """validate_one_time_bootstrap succeeds on first use."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "phase": "helper",
         "nonce": "test-nonce-123",
@@ -473,7 +466,7 @@ def test_validate_one_time_bootstrap_replay_raises_OneTimeTokenReplayError(
     mock_redis_client: Mock,
 ) -> None:
     """validate_one_time_bootstrap raises on replay attempt."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "phase": "helper",
         "nonce": "test-nonce-123",
@@ -503,7 +496,7 @@ def test_validate_one_time_bootstrap_expired_raises(
     mock_redis_client: Mock,
 ) -> None:
     """validate_one_time_bootstrap raises on expired token."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "phase": "helper",
         "nonce": "test-nonce-123",
@@ -528,7 +521,7 @@ def test_validate_one_time_bootstrap_ttl_exceeds_10min_raises(
     mock_redis_client: Mock,
 ) -> None:
     """validate_one_time_bootstrap raises if TTL > 10 minutes."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "phase": "helper",
         "nonce": "test-nonce-123",
@@ -553,7 +546,7 @@ def test_validate_one_time_bootstrap_mac_mismatch_raises(
     mock_redis_client: Mock,
 ) -> None:
     """validate_one_time_bootstrap raises on MAC mismatch."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "phase": "helper",
         "nonce": "test-nonce-123",

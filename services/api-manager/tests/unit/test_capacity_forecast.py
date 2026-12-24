@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from app.workers.capacity_predictor import (
     CapacityPredictor,
     ClusterUsageSnapshot,
@@ -98,6 +98,7 @@ async def test_compute_risks_returns_empty_on_unavailable(predictor, waddleai_mo
 @pytest.mark.asyncio
 async def test_confidence_aggregation_returns_minimum(predictor):
     """Test that confidence aggregation returns the minimum confidence across metrics."""
+
     # Mock _forecast_metric to return different confidences for each metric
     async def mock_forecast_metric(node_id, metric, current_value, horizon_days):
         if metric == "cpu_used_pct":

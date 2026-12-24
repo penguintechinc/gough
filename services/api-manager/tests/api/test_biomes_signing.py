@@ -26,9 +26,8 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 import app.api.biomes as biomes_mod
+import pytest
 from app import metrics as app_metrics
 
 pytestmark = pytest.mark.asyncio
@@ -52,11 +51,36 @@ def sample_eggs(dal_with_eggs):
     """
     biomes = []
     specs = [
-        {"name": "k8s-primary", "biome_kind": "k8s", "phase": "phase2_initial", "workload_type": "lxc"},
-        {"name": "nest-agent", "biome_kind": "storage", "phase": "post_deploy", "workload_type": "lxc"},
-        {"name": "prometheus", "biome_kind": "monitoring", "phase": "post_deploy", "workload_type": "lxc"},
-        {"name": "vault-leader", "biome_kind": "infrastructure", "phase": "post_deploy", "workload_type": "vm"},
-        {"name": "app-workload", "biome_kind": "user_workload", "phase": "post_deploy", "workload_type": "lxc"},
+        {
+            "name": "k8s-primary",
+            "biome_kind": "k8s",
+            "phase": "phase2_initial",
+            "workload_type": "lxc",
+        },
+        {
+            "name": "nest-agent",
+            "biome_kind": "storage",
+            "phase": "post_deploy",
+            "workload_type": "lxc",
+        },
+        {
+            "name": "prometheus",
+            "biome_kind": "monitoring",
+            "phase": "post_deploy",
+            "workload_type": "lxc",
+        },
+        {
+            "name": "vault-leader",
+            "biome_kind": "infrastructure",
+            "phase": "post_deploy",
+            "workload_type": "vm",
+        },
+        {
+            "name": "app-workload",
+            "biome_kind": "user_workload",
+            "phase": "post_deploy",
+            "workload_type": "lxc",
+        },
     ]
 
     for i, spec in enumerate(specs):
@@ -150,13 +174,17 @@ def _cosign_subprocess_double(monkeypatch, *, fail_sign=False, fail_verify=False
 
 
 def _metric_value(environment: str = "alpha") -> float:
-    return app_metrics.biome_signature_verification_failed.labels(environment=environment)._value.get()
+    return app_metrics.biome_signature_verification_failed.labels(
+        environment=environment
+    )._value.get()
 
 
 class TestSignBiomeFlagOff:
     """Flag-OFF regression guard — the pipeline must not change default behaviour."""
 
-    async def test_sign_unchanged_when_flag_off(self, app_client, sample_eggs, monkeypatch, _flag_off):
+    async def test_sign_unchanged_when_flag_off(
+        self, app_client, sample_eggs, monkeypatch, _flag_off
+    ):
         calls = _cosign_subprocess_double(monkeypatch)
         biome_id = sample_eggs[0][0]
         body = {"key_id": "my-signing-key", "reason": "flag-off regression"}

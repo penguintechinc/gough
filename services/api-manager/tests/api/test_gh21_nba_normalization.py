@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import importlib
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -48,7 +48,7 @@ def _passthrough_decorator(*dargs: Any, **dkwargs: Any) -> Any:
 
 
 def _seed_node(dal_db: Any, **overrides: Any) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         name=f"node-{uuid.uuid4().hex[:8]}",
         state="ready",
@@ -67,7 +67,7 @@ def _seed_biome(dal_db: Any, **overrides: Any) -> int:
 
 
 def _seed_assignment(dal_db: Any, *, node_id: int, egg_id: int, **overrides: Any) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         node_id=node_id,
         egg_id=egg_id,
@@ -118,7 +118,7 @@ class TestMigrationTriggerRealTable:
         # ``id`` is physically VARCHAR(36) (app.models_m1.UUID), no
         # server-side default -- supplied explicitly like every other
         # direct-insert seed in this suite.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         pg_db.migration_policy.insert(
             id=str(uuid.uuid4()),
             cluster_id="test-cluster",

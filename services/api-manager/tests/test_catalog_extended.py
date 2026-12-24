@@ -5,10 +5,10 @@ Coverage targets:
 - seed_builtin_biomes() function with various scenarios
 """
 
-import pytest
-from datetime import datetime, timezone
-from unittest.mock import Mock, MagicMock, patch
+from datetime import datetime
+from unittest.mock import MagicMock, Mock
 
+import pytest
 from app.catalog import BUILTIN_BIOMES, seed_builtin_biomes
 
 
@@ -123,8 +123,7 @@ class TestSeedBuiltinBiomes:
         # Find the call that inserted k8s-primary
         insert_calls = mock_db.biomes.insert.call_args_list
         k8s_primary_call = next(
-            (call for call in insert_calls if call[1].get("name") == "k8s-primary"),
-            None
+            (call for call in insert_calls if call[1].get("name") == "k8s-primary"), None
         )
         assert k8s_primary_call is not None
         assert k8s_primary_call[1]["signature_verified"] is True

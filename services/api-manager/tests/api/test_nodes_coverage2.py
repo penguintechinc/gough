@@ -12,18 +12,12 @@ Focuses on:
 
 from __future__ import annotations
 
-import asyncio
 import importlib
-import json
 import threading
 import uuid
-from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Base fixtures
@@ -103,9 +97,11 @@ def dal(tmp_path, monkeypatch):
     # No audit_events table - tests line 280: graceful return when missing
 
     from app.db import database as db_mod
+
     monkeypatch.setattr(db_mod, "get_db", lambda: db)
 
     import app.api.nodes as nodes_mod
+
     monkeypatch.setattr(nodes_mod, "get_db", lambda: db)
 
     yield db
@@ -124,14 +120,17 @@ def app_with_nodes(dal, monkeypatch):
     def _passthrough(*dargs, **dkwargs):
         if len(dargs) == 1 and callable(dargs[0]) and not dkwargs:
             return dargs[0]
+
         def _wrap(fn):
             return fn
+
         return _wrap
 
     monkeypatch.setattr(mw_mod, "auth_required", _passthrough)
     monkeypatch.setattr(scope_mod, "require_scopes", _passthrough)
 
     import app.api.nodes as nodes_mod
+
     nodes_mod = importlib.reload(nodes_mod)
     monkeypatch.setattr(nodes_mod, "get_db", lambda: dal)
 

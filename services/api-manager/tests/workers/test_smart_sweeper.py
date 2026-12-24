@@ -10,11 +10,10 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-
 from app.workers import smart_sweeper as sw
 
 # Same sys.path shim _grpc_smartctl_runner performs itself (see that
@@ -157,9 +156,13 @@ class _FakeLease:
         if not self.will_grant:
             return None
         return SimpleNamespace(
-            lease_name=name, holder_id=holder_id or "test", ttl_seconds=ttl_seconds,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc), version=1, extra={},
+            lease_name=name,
+            holder_id=holder_id or "test",
+            ttl_seconds=ttl_seconds,
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC),
+            version=1,
+            extra={},
         )
 
     def release(self, conn, handle):
@@ -175,27 +178,47 @@ class _FakeLease:
 @pytest.fixture()
 def ready_node(dal):
     """Insert a ready node + two disks."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_id = dal.nodes.insert(
-        tenant_id="acme", name="n1", state="ready",
-        dmi_uuid="0", primary_nic_mac="00:00:00:00:00:01",
+        tenant_id="acme",
+        name="n1",
+        state="ready",
+        dmi_uuid="0",
+        primary_nic_mac="00:00:00:00:00:01",
     )
     sda = dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=512_000_000_000, rotational=False, smart_status="passed",
-        reserved_for_storage=True, storage_backend="nest", tier="fast",
-        created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=512_000_000_000,
+        rotational=False,
+        smart_status="passed",
+        reserved_for_storage=True,
+        storage_backend="nest",
+        tier="fast",
+        created_at=now,
+        updated_at=now,
     )
     sdb = dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sdb",
-        capacity_bytes=2_000_000_000_000, rotational=True, smart_status="passed",
-        reserved_for_storage=True, storage_backend="nest", tier="bulk",
-        created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sdb",
+        capacity_bytes=2_000_000_000_000,
+        rotational=True,
+        smart_status="passed",
+        reserved_for_storage=True,
+        storage_backend="nest",
+        tier="bulk",
+        created_at=now,
+        updated_at=now,
     )
     # A "new" node should be ignored.
     dal.nodes.insert(
-        tenant_id="acme", name="n2", state="new",
-        dmi_uuid="x", primary_nic_mac="00:00:00:00:00:02",
+        tenant_id="acme",
+        name="n2",
+        state="new",
+        dmi_uuid="x",
+        primary_nic_mac="00:00:00:00:00:02",
     )
     dal.commit()
     return SimpleNamespace(node_id=int(node_id), sda=int(sda), sdb=int(sdb))
@@ -324,13 +347,9 @@ def test_sweep_updates_capacity_metric(dal, ready_node):
     )
     sweeper.run_once(ttl=60)
     # Both disks reserved_for_storage=True; backend=nest; sum = 2.5 TB
-    metric = sw.STORAGE_CAPACITY_USED.labels(
-        tenant_id="acme", storage_backend="nest", tier="fast"
-    )
+    metric = sw.STORAGE_CAPACITY_USED.labels(tenant_id="acme", storage_backend="nest", tier="fast")
     assert metric._value.get() == 512_000_000_000
-    bulk = sw.STORAGE_CAPACITY_USED.labels(
-        tenant_id="acme", storage_backend="nest", tier="bulk"
-    )
+    bulk = sw.STORAGE_CAPACITY_USED.labels(tenant_id="acme", storage_backend="nest", tier="bulk")
     assert bulk._value.get() == 2_000_000_000_000
 
 
@@ -384,17 +403,28 @@ def _seed_pg_ready_node_and_disk(db, tenant_id: str = "acme", node_name: str = "
     explicitly here, same pattern as every other direct-insert seed helper
     in this suite (see e.g. ``app.api.webhooks.create_webhook``).
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     node_id = db.nodes.insert(
-        tenant_id=tenant_id, name=node_name, state="ready",
-        dmi_uuid=f"dmi-{node_name}", primary_nic_mac="aa:bb:cc:dd:ee:01",
-        created_at=now, updated_at=now,
+        tenant_id=tenant_id,
+        name=node_name,
+        state="ready",
+        dmi_uuid=f"dmi-{node_name}",
+        primary_nic_mac="aa:bb:cc:dd:ee:01",
+        created_at=now,
+        updated_at=now,
     )
     disk_id = db.disks.insert(
-        node_id=node_id, tenant_id=tenant_id, device_path="/dev/sda",
-        capacity_bytes=512_000_000_000, rotational=False, smart_status="unknown",
-        reserved_for_storage=True, storage_backend="nest", tier="fast",
-        created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id=tenant_id,
+        device_path="/dev/sda",
+        capacity_bytes=512_000_000_000,
+        rotational=False,
+        smart_status="unknown",
+        reserved_for_storage=True,
+        storage_backend="nest",
+        tier="fast",
+        created_at=now,
+        updated_at=now,
     )
     db.commit()
     return int(node_id), int(disk_id)
@@ -598,7 +628,8 @@ def test_tunnel_enabled_true_when_flag_on(monkeypatch):
     from app import licensing
 
     monkeypatch.setattr(
-        licensing, "_feature_enabled_sync",
+        licensing,
+        "_feature_enabled_sync",
         lambda flag, ident: flag == sw.FLAG_SMART_SWEEPER_TUNNEL,
     )
     assert sw._tunnel_enabled() is True
@@ -732,9 +763,13 @@ def grpc_dal(tmp_path, monkeypatch):
 
 def _insert_grpc_node(db, **overrides):
     defaults = {
-        "tenant_id": "acme", "name": "grpc-node", "state": "ready",
-        "dmi_uuid": "grpc-1", "primary_nic_mac": "aa:bb:cc:dd:ee:ff",
-        "ipv4": "10.1.2.3", "preferred_addr_family": "ipv4",
+        "tenant_id": "acme",
+        "name": "grpc-node",
+        "state": "ready",
+        "dmi_uuid": "grpc-1",
+        "primary_nic_mac": "aa:bb:cc:dd:ee:ff",
+        "ipv4": "10.1.2.3",
+        "preferred_addr_family": "ipv4",
     }
     defaults.update(overrides)
     node_id = db.nodes.insert(**defaults)
@@ -785,25 +820,31 @@ def test_grpc_smartctl_runner_returns_empty_and_skips_dial_when_no_known_disks(
 
 def test_grpc_smartctl_runner_parses_both_devices(grpc_dal, monkeypatch):
     node_id = _insert_grpc_node(grpc_dal)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sdb",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sdb",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.commit()
     node = grpc_dal(grpc_dal.nodes.id == node_id).select().first()
 
     responses = {
-        "/dev/sda": discovery_pb2.ExecCommandResponse(
-            output=json.dumps(FAILED_SATA), exit_code=0
-        ),
-        "/dev/sdb": discovery_pb2.ExecCommandResponse(
-            output=json.dumps(HEALTHY_SATA), exit_code=0
-        ),
+        "/dev/sda": discovery_pb2.ExecCommandResponse(output=json.dumps(FAILED_SATA), exit_code=0),
+        "/dev/sdb": discovery_pb2.ExecCommandResponse(output=json.dumps(HEALTHY_SATA), exit_code=0),
     }
 
     def _responder(request):
@@ -834,14 +875,24 @@ def test_grpc_smartctl_runner_skips_device_on_rpc_error(grpc_dal, monkeypatch):
     sibling -- real partial-success behaviour, not a silent no-op.
     """
     node_id = _insert_grpc_node(grpc_dal)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sdb",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sdb",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.commit()
     node = grpc_dal(grpc_dal.nodes.id == node_id).select().first()
@@ -849,9 +900,7 @@ def test_grpc_smartctl_runner_skips_device_on_rpc_error(grpc_dal, monkeypatch):
     def _responder(request):
         if "/dev/sda" in request.command:
             raise grpc.RpcError("tunnel unreachable")
-        return discovery_pb2.ExecCommandResponse(
-            output=json.dumps(HEALTHY_SATA), exit_code=0
-        )
+        return discovery_pb2.ExecCommandResponse(output=json.dumps(HEALTHY_SATA), exit_code=0)
 
     monkeypatch.setattr(grpc, "secure_channel", lambda target, creds: _FakeChannel())
     monkeypatch.setattr(_FakeStub, "responder", staticmethod(_responder))
@@ -867,10 +916,15 @@ def test_grpc_smartctl_runner_skips_device_on_rpc_error(grpc_dal, monkeypatch):
 
 def test_grpc_smartctl_runner_skips_device_on_invalid_json(grpc_dal, monkeypatch):
     node_id = _insert_grpc_node(grpc_dal)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.commit()
     node = grpc_dal(grpc_dal.nodes.id == node_id).select().first()
@@ -896,10 +950,15 @@ def test_grpc_smartctl_runner_skips_device_on_commandline_exit_bit(grpc_dal, mon
     be skipped (and counted as an error), not treated as valid data.
     """
     node_id = _insert_grpc_node(grpc_dal)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.commit()
     node = grpc_dal(grpc_dal.nodes.id == node_id).select().first()
@@ -926,17 +985,23 @@ def test_grpc_smartctl_runner_allows_nonzero_exit_with_health_bits_set(grpc_dal,
     must NOT be treated as a probe error.
     """
     node_id = _insert_grpc_node(grpc_dal)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=1, smart_status="passed", created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=1,
+        smart_status="passed",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.commit()
     node = grpc_dal(grpc_dal.nodes.id == node_id).select().first()
 
     def _responder(request):
         return discovery_pb2.ExecCommandResponse(
-            output=json.dumps(FAILED_SATA), exit_code=4,  # bit 2 set, bit 0 clear
+            output=json.dumps(FAILED_SATA),
+            exit_code=4,  # bit 2 set, bit 0 clear
         )
 
     monkeypatch.setattr(grpc, "secure_channel", lambda target, creds: _FakeChannel())
@@ -965,34 +1030,45 @@ def test_flag_on_real_grpc_path_parses_and_flags_failing_disk(grpc_dal, monkeypa
     from app import licensing
 
     node_id = _insert_grpc_node(grpc_dal)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sda = grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sda",
-        capacity_bytes=1_000_000_000_000, rotational=False, smart_status="passed",
-        reserved_for_storage=True, storage_backend="nest", tier="fast",
-        created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sda",
+        capacity_bytes=1_000_000_000_000,
+        rotational=False,
+        smart_status="passed",
+        reserved_for_storage=True,
+        storage_backend="nest",
+        tier="fast",
+        created_at=now,
+        updated_at=now,
     )
     sdb = grpc_dal.disks.insert(
-        node_id=node_id, tenant_id="acme", device_path="/dev/sdb",
-        capacity_bytes=1_000_000_000_000, rotational=True, smart_status="passed",
-        reserved_for_storage=True, storage_backend="nest", tier="bulk",
-        created_at=now, updated_at=now,
+        node_id=node_id,
+        tenant_id="acme",
+        device_path="/dev/sdb",
+        capacity_bytes=1_000_000_000_000,
+        rotational=True,
+        smart_status="passed",
+        reserved_for_storage=True,
+        storage_backend="nest",
+        tier="bulk",
+        created_at=now,
+        updated_at=now,
     )
     grpc_dal.commit()
 
     # Force the flag ON without a real PostHog server/network call.
     monkeypatch.setattr(
-        licensing, "_feature_enabled_sync",
+        licensing,
+        "_feature_enabled_sync",
         lambda flag, ident: flag == sw.FLAG_SMART_SWEEPER_TUNNEL,
     )
 
     responses = {
-        "/dev/sda": discovery_pb2.ExecCommandResponse(
-            output=json.dumps(FAILED_SATA), exit_code=0
-        ),
-        "/dev/sdb": discovery_pb2.ExecCommandResponse(
-            output=json.dumps(HEALTHY_SATA), exit_code=0
-        ),
+        "/dev/sda": discovery_pb2.ExecCommandResponse(output=json.dumps(FAILED_SATA), exit_code=0),
+        "/dev/sdb": discovery_pb2.ExecCommandResponse(output=json.dumps(HEALTHY_SATA), exit_code=0),
     }
 
     def _responder(request):
@@ -1058,6 +1134,5 @@ def test_update_disk_logs_warning_on_transition_to_warning(dal, ready_node, capl
 
     warning_records = [r for r in caplog.records if r.levelname == "WARNING"]
     assert any(
-        "/dev/sda" in r.getMessage() and "warning" in r.getMessage()
-        for r in warning_records
+        "/dev/sda" in r.getMessage() and "warning" in r.getMessage() for r in warning_records
     ), "a SMART warning transition must emit a WARN log, not just a metric/publish"

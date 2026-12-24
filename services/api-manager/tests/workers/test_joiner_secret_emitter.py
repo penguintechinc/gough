@@ -20,20 +20,19 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
-
 from app.clients.vault import VaultClient, VaultTransitDecryptResponse, VaultTransitEncryptResponse
 from app.security.joiner_envelope import IV_BYTES, TAG_BYTES
 from app.workers.joiner_secret_emitter import (
+    VAULT_KEK_NAME,
     ControlTunnelExtractionError,
     EmitterStateError,
     ExtractorSpecError,
     JoinerSecretEmitter,
-    VAULT_KEK_NAME,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -49,7 +48,7 @@ def _seed_node(dal_db: Any, **overrides: Any) -> int:
     ``default=`` only, invisible to penguin-dal's reflected-table insert) --
     supplied explicitly, matching every other direct-insert seed helper in
     this test suite (see ``tests/api/test_primary_dal_conversion.py``)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         tenant_id="test-tenant",
         name=f"node-{uuid.uuid4().hex[:8]}",
@@ -81,7 +80,7 @@ def _seed_biome(dal_db: Any, **overrides: Any) -> int:
 def _seed_assignment(dal_db: Any, *, node_id: int, egg_id: int, **overrides: Any) -> int:
     """``phase``/``assigned_at``/``created_at``/``updated_at`` are NOT NULL
     with no (or Python-only) defaults -- supplied explicitly."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
         node_id=node_id,
         egg_id=egg_id,
@@ -205,11 +204,7 @@ class TestJoinerSecretEmitterEmit:
         assert results[0].rotation_class == "single_use_per_node"
         assert results[0].joiner_secret_id is not None
 
-        stored = (
-            pg_db(pg_db.joiner_secrets.id == results[0].joiner_secret_id)
-            .select()
-            .first()
-        )
+        stored = pg_db(pg_db.joiner_secrets.id == results[0].joiner_secret_id).select().first()
         assert stored is not None
         assert stored.biome_kind == "k8s-primary"
         assert stored.extractor_name == "kubeadm_join_token"
@@ -240,14 +235,10 @@ class TestJoinerSecretEmitterEmit:
 
         mock_control_tunnel.run_command.return_value = b"token"
 
-        before = datetime.now(timezone.utc)
+        before = datetime.now(UTC)
         results = emitter.emit(test_assignment)
 
-        stored = (
-            pg_db(pg_db.joiner_secrets.id == results[0].joiner_secret_id)
-            .select()
-            .first()
-        )
+        stored = pg_db(pg_db.joiner_secrets.id == results[0].joiner_secret_id).select().first()
 
         assert stored.ttl_seconds == 86400
         assert stored.expires_at is not None
@@ -276,11 +267,7 @@ class TestJoinerSecretEmitterEmit:
 
         results = emitter.emit(test_assignment)
 
-        audit_event = (
-            pg_db(pg_db.audit_events.action == "joiner.secret.emit")
-            .select()
-            .first()
-        )
+        audit_event = pg_db(pg_db.audit_events.action == "joiner.secret.emit").select().first()
         assert audit_event is not None
         assert audit_event.resource_kind == "joiner_secret"
         # Note: audit event should NOT contain secret ciphertext.
@@ -574,11 +561,7 @@ class TestJoinerSecretEmitterEncryption:
 
         results = emitter.emit(test_assignment)
 
-        stored = (
-            pg_db(pg_db.joiner_secrets.id == results[0].joiner_secret_id)
-            .select()
-            .first()
-        )
+        stored = pg_db(pg_db.joiner_secrets.id == results[0].joiner_secret_id).select().first()
 
         assert isinstance(bytes(stored.ciphertext), bytes) and len(bytes(stored.ciphertext)) > 0
         assert len(bytes(stored.iv)) == IV_BYTES

@@ -6,8 +6,9 @@ active status and receive commands.
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional
+from typing import Any
 
 import httpx
 import psutil
@@ -25,7 +26,7 @@ class HeartbeatService:
         self,
         config: AgentConfig,
         auth: AgentAuth,
-        command_handler: Optional[Callable[[Dict[str, Any]], None]] = None,
+        command_handler: Callable[[dict[str, Any]], None] | None = None,
     ):
         """Initialize heartbeat service.
 
@@ -38,8 +39,8 @@ class HeartbeatService:
         self.auth = auth
         self.command_handler = command_handler
         self._running = False
-        self._task: Optional[asyncio.Task] = None
-        self._http_client: Optional[httpx.AsyncClient] = None
+        self._task: asyncio.Task | None = None
+        self._http_client: httpx.AsyncClient | None = None
         self._active_sessions: int = 0
         self._consecutive_failures: int = 0
         self._max_failures: int = 5
@@ -70,9 +71,7 @@ class HeartbeatService:
 
         self._running = True
         self._task = asyncio.create_task(self._heartbeat_loop())
-        log.info(
-            f"Heartbeat service started (interval: {self.config.heartbeat_interval}s)"
-        )
+        log.info(f"Heartbeat service started (interval: {self.config.heartbeat_interval}s)")
 
     async def stop(self) -> None:
         """Stop heartbeat service."""
@@ -101,14 +100,11 @@ class HeartbeatService:
             except Exception as e:
                 self._consecutive_failures += 1
                 log.error(
-                    f"Heartbeat failed ({self._consecutive_failures}/"
-                    f"{self._max_failures}): {e}"
+                    f"Heartbeat failed ({self._consecutive_failures}/{self._max_failures}): {e}"
                 )
 
                 if self._consecutive_failures >= self._max_failures:
-                    log.critical(
-                        "Max heartbeat failures reached, agent may be disconnected"
-                    )
+                    log.critical("Max heartbeat failures reached, agent may be disconnected")
 
             await asyncio.sleep(self.config.heartbeat_interval)
 
@@ -154,7 +150,7 @@ class HeartbeatService:
         except httpx.RequestError as e:
             raise Exception(f"Network error: {e}")
 
-    def _get_resource_usage(self) -> Dict[str, Any]:
+    def _get_resource_usage(self) -> dict[str, Any]:
         """Collect system resource usage metrics."""
         try:
             cpu_percent = psutil.cpu_percent(interval=0.1)

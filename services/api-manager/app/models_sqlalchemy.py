@@ -45,6 +45,7 @@ Base = declarative_base()
 # Flask-Security-Too Authentication Tables
 # =============================================================================
 
+
 class AuthRole(Base):
     """Roles table for RBAC."""
 
@@ -81,9 +82,7 @@ class AuthUser(Base):
     full_name = Column(String(255))
     # Set on bootstrap/admin-issued passwords; while true, every authenticated
     # route except change-password and logout answers 403 (app.middleware).
-    must_change_password = Column(
-        Boolean, nullable=False, default=False, server_default=false()
-    )
+    must_change_password = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -143,6 +142,7 @@ class AuthPasswordReset(Base):
 # Secrets Management Tables
 # =============================================================================
 
+
 class SecretsConfig(Base):
     """Secrets backend configuration."""
 
@@ -196,6 +196,7 @@ class BootstrapNonce(Base):
 # Storage Configuration Tables
 # =============================================================================
 
+
 class StorageConfig(Base):
     """S3-compatible storage configurations."""
 
@@ -220,6 +221,7 @@ class StorageConfig(Base):
 # =============================================================================
 # Cloud Provider Tables
 # =============================================================================
+
 
 class CloudProvider(Base):
     """Cloud provider configurations."""
@@ -277,7 +279,7 @@ class CloudMachine(Base):
     # gough-managed marker out of this dict on every allowance count.
     tags = Column(JSONColumn)
     # Provider-specific fields with no column of their own.
-    metadata_json = Column('metadata', JSONColumn)
+    metadata_json = Column("metadata", JSONColumn)
     lxd_cluster_id = Column(Integer, ForeignKey("lxd_clusters.id"))
     fleet_host_id = Column(Integer)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -291,6 +293,7 @@ class CloudMachine(Base):
 # =============================================================================
 # MaaS Integration Tables
 # =============================================================================
+
 
 class MaaSConfig(Base):
     """MaaS Configuration."""
@@ -334,6 +337,7 @@ class Server(Base):
 # =============================================================================
 # LXD Cluster Tables
 # =============================================================================
+
 
 class LXDCluster(Base):
     """LXD Clusters."""
@@ -383,6 +387,7 @@ class LXDClusterMember(Base):
 # Cloud-Init Templates
 # =============================================================================
 
+
 class CloudInitTemplate(Base):
     """Cloud-init templates."""
 
@@ -420,6 +425,7 @@ class PackageConfig(Base):
 # Deployment Jobs
 # =============================================================================
 
+
 class DeploymentJob(Base):
     """Deployment jobs."""
 
@@ -447,6 +453,7 @@ class DeploymentJob(Base):
 # =============================================================================
 # FleetDM Integration Tables
 # =============================================================================
+
 
 class FleetDMConfig(Base):
     """FleetDM Configuration."""
@@ -579,6 +586,7 @@ class OSQueryResult(Base):
 # Elder Integration Tables
 # =============================================================================
 
+
 class ElderConfig(Base):
     """Elder Configuration."""
 
@@ -612,7 +620,7 @@ class ElderHost(Base):
     zone = Column(String(100), default="default")
     pool = Column(String(100), default="default")
     tags = Column(Text)
-    metadata_json = Column('metadata', Text)
+    metadata_json = Column("metadata", Text)
     elder_registered = Column(Boolean, default=False)
     last_sync_at = Column(DateTime)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -642,6 +650,7 @@ class ElderApp(Base):
 # Resource Teams & Shell Access Tables
 # =============================================================================
 
+
 class ResourceTeam(Base):
     """Resource Teams."""
 
@@ -652,7 +661,7 @@ class ResourceTeam(Base):
     description = Column(Text)
     created_by = Column(Integer, ForeignKey("auth_user.id"), nullable=False)
     is_active = Column(Boolean, default=True)
-    metadata_json = Column('metadata', Text)
+    metadata_json = Column("metadata", Text)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -725,7 +734,7 @@ class EnrollmentKey(Base):
     expires_at = Column(DateTime, nullable=False)
     is_used = Column(Boolean, default=False)
     used_by_agent = Column(Integer, ForeignKey("access_agents.id"))
-    metadata_json = Column('metadata', Text)
+    metadata_json = Column("metadata", Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -768,6 +777,7 @@ class ShellSession(Base):
 # =============================================================================
 # System Logs
 # =============================================================================
+
 
 class SystemLog(Base):
     """System logs."""
@@ -852,9 +862,7 @@ def create_all_tables(db_uri: str):
     with Session(engine) as session:
         try:
             for role_data in default_roles:
-                existing = session.scalar(
-                    select(AuthRole).filter_by(name=role_data["name"])
-                )
+                existing = session.scalar(select(AuthRole).filter_by(name=role_data["name"]))
                 if not existing:
                     session.add(AuthRole(**role_data))
                     logger.info("Created role: %s", role_data["name"])
@@ -902,15 +910,11 @@ def seed_initial_admin(engine: Engine, env: Mapping[str, str] | None = None) -> 
         credential = resolve_admin_credential(env)
         admin_role = session.scalar(select(AuthRole).filter_by(name="admin"))
         if admin_role is None:
-            raise AdminBootstrapError(
-                "role 'admin' is missing; schema seeding did not run"
-            )
+            raise AdminBootstrapError("role 'admin' is missing; schema seeding did not run")
 
         admin_user = AuthUser(
             email=credential.email,
-            password=bcrypt.hashpw(
-                credential.password.encode(), bcrypt.gensalt()
-            ).decode(),
+            password=bcrypt.hashpw(credential.password.encode(), bcrypt.gensalt()).decode(),
             full_name="System Administrator",
             active=True,
             fs_uniquifier=str(uuid.uuid4()),

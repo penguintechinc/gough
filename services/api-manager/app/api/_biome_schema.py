@@ -6,10 +6,9 @@ the gRPC plane and the OpenAPI export later.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Optional
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BiomeKind = Literal[
     "infrastructure",
@@ -39,7 +38,7 @@ class OsSpec(BaseModel):
     distro: str = "ubuntu"
     release: str = "24.04"
     architecture: Literal["amd64", "arm64", "any"] = "amd64"
-    kernel: Optional[str] = None
+    kernel: str | None = None
     boot_mode: Literal["uefi", "uefi_secureboot", "direct_kernel", "container"] = "container"
 
 
@@ -48,11 +47,11 @@ class CpuHypervisorSpec(BaseModel):
 
     model_config = ConfigDict(extra="allow")
     cores: Annotated[int, Field(ge=1)] = 2
-    sockets: Optional[int] = None
-    threads_per_core: Optional[int] = None
-    cpuset: Optional[str] = None
-    numa_nodes: Optional[list[int]] = None
-    priority: Optional[int] = None
+    sockets: int | None = None
+    threads_per_core: int | None = None
+    cpuset: str | None = None
+    numa_nodes: list[int] | None = None
+    priority: int | None = None
 
 
 class MemoryHypervisorSpec(BaseModel):
@@ -60,9 +59,9 @@ class MemoryHypervisorSpec(BaseModel):
 
     model_config = ConfigDict(extra="allow")
     limit: str = "4GiB"
-    hugepages: Optional[Literal["2MB", "1GB"]] = None
+    hugepages: Literal["2MB", "1GB"] | None = None
     ballooning: bool = False
-    swap: Optional[str] = "0B"
+    swap: str | None = "0B"
 
 
 class RawDiskDevice(BaseModel):
@@ -70,7 +69,7 @@ class RawDiskDevice(BaseModel):
 
     model_config = ConfigDict(extra="allow")
     source: str
-    path: Optional[str] = None
+    path: str | None = None
     io_bus: Literal["virtio-scsi", "virtio-blk", "nvme"] = "virtio-scsi"
     cache: Literal["none", "directsync", "writethrough"] = "none"
 
@@ -81,7 +80,7 @@ class VolumeMount(BaseModel):
     model_config = ConfigDict(extra="allow")
     pool: str = "default"
     path: str
-    size: Optional[str] = None
+    size: str | None = None
 
 
 class StorageHypervisorSpec(BaseModel):
@@ -89,7 +88,7 @@ class StorageHypervisorSpec(BaseModel):
 
     model_config = ConfigDict(extra="allow")
     rootfs_pool: str = "default"
-    rootfs_size: Optional[str] = None
+    rootfs_size: str | None = None
     volumes: list[VolumeMount] = Field(default_factory=list)
     raw_disks: list[RawDiskDevice] = Field(default_factory=list)
 
@@ -98,7 +97,7 @@ class DevicesHypervisorSpec(BaseModel):
     """PCIe, GPU, SR-IOV, and nested virtualization acceleration."""
 
     model_config = ConfigDict(extra="allow")
-    gpu_passthrough: Optional[str] = None
+    gpu_passthrough: str | None = None
     pcie_passthrough: list[str] = Field(default_factory=list)
     sr_iov_nics: list[str] = Field(default_factory=list)
     nested_virtualization: bool = False
@@ -108,10 +107,10 @@ class HypervisorSpec(BaseModel):
     """Low-level near-hardware hypervisor declarations for LXD containers and KVM VMs."""
 
     model_config = ConfigDict(extra="allow")
-    cpu: Optional[CpuHypervisorSpec] = None
-    memory: Optional[MemoryHypervisorSpec] = None
-    storage: Optional[StorageHypervisorSpec] = None
-    devices: Optional[DevicesHypervisorSpec] = None
+    cpu: CpuHypervisorSpec | None = None
+    memory: MemoryHypervisorSpec | None = None
+    storage: StorageHypervisorSpec | None = None
+    devices: DevicesHypervisorSpec | None = None
 
 
 class SssdConfig(BaseModel):
@@ -120,8 +119,8 @@ class SssdConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
     enabled: bool = True
     mode: Literal["host_socket_proxy", "container_daemon"] = "host_socket_proxy"
-    domain: Optional[str] = None
-    ldap_uri: Optional[str] = None
+    domain: str | None = None
+    ldap_uri: str | None = None
 
 
 class SshCaConfig(BaseModel):
@@ -154,15 +153,15 @@ class ScriptHookSpec(BaseModel):
     model_config = ConfigDict(extra="allow")
     name: str
     source: str
-    checksum: Optional[str] = None
-    cosign_signature: Optional[str] = None
+    checksum: str | None = None
+    cosign_signature: str | None = None
     executor: Literal["guest", "host_lxd"] = "guest"
     run_as: str = "root"
     timeout_seconds: Annotated[int, Field(ge=1, le=3600)] = 300
     on_failure: Literal["halt", "retry", "ignore"] = "halt"
     max_retries: Annotated[int, Field(ge=0, le=10)] = 0
-    env: Optional[dict[str, str]] = None
-    secret_env: Optional[dict[str, str]] = None
+    env: dict[str, str] | None = None
+    secret_env: dict[str, str] | None = None
 
 
 class LifecycleSpec(BaseModel):
@@ -198,7 +197,7 @@ class HttpGetProbe(BaseModel):
     path: str
     port: Annotated[int, Field(ge=1, le=65535)]
     scheme: Literal["HTTP", "HTTPS"] = "HTTP"
-    headers: Optional[dict[str, str]] = None
+    headers: dict[str, str] | None = None
 
 
 class GrpcProbe(BaseModel):
@@ -226,10 +225,10 @@ class ReadinessProbe(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    http_get: Optional[HttpGetProbe] = Field(default=None, alias="httpGet")
-    grpc: Optional[GrpcProbe] = None
-    exec_: Optional[ExecProbe] = Field(default=None, alias="exec")
-    lxd_exec: Optional[LxdExecProbe] = Field(default=None, alias="lxdExec")
+    http_get: HttpGetProbe | None = Field(default=None, alias="httpGet")
+    grpc: GrpcProbe | None = None
+    exec_: ExecProbe | None = Field(default=None, alias="exec")
+    lxd_exec: LxdExecProbe | None = Field(default=None, alias="lxdExec")
     timeout_seconds: Annotated[int, Field(ge=1, le=600)] = Field(5, alias="timeoutSeconds")
     period_seconds: Annotated[int, Field(ge=1, le=600)] = Field(2, alias="periodSeconds")
     failure_threshold: Annotated[int, Field(ge=1, le=1000)] = Field(30, alias="failureThreshold")
@@ -262,7 +261,7 @@ class BiomeCreate(BaseModel):
 
     name: Annotated[str, Field(min_length=1, max_length=255)]
     display_name: Annotated[str, Field(min_length=1, max_length=255)]
-    description: Optional[str] = None
+    description: str | None = None
     biome_type: Literal["snap", "cloud_init", "lxd_container", "lxd_vm"]
     version: Annotated[str, Field(min_length=1, max_length=64)]
 
@@ -280,39 +279,39 @@ class BiomeCreate(BaseModel):
     forbids_hardware_tags: list[str] = Field(default_factory=list)
 
     # Target OS & Near-Hardware Hypervisor Spec (LXD Containers & KVM VMs)
-    os: Optional[OsSpec] = None
-    hypervisor: Optional[HypervisorSpec] = None
+    os: OsSpec | None = None
+    hypervisor: HypervisorSpec | None = None
 
     # Linux Container Identity (SSSD + SSH-CA auto-baking)
-    identity: Optional[ContainerIdentitySpec] = None
+    identity: ContainerIdentitySpec | None = None
 
     # Lifecycle Hooks & Gough-Hosted Post-Deploy Scripts
-    lifecycle: Optional[LifecycleSpec] = None
+    lifecycle: LifecycleSpec | None = None
 
     # ArgoCD-style Sync & Reconciliation Policy
-    sync_policy: Optional[SyncPolicySpec] = None
+    sync_policy: SyncPolicySpec | None = None
 
     # Resource and joiner declarations
-    storage_requirements: Optional[StorageRequirements] = None
-    readiness_probe: Optional[ReadinessProbe] = None
+    storage_requirements: StorageRequirements | None = None
+    readiness_probe: ReadinessProbe | None = None
     emits_joiner_secrets: bool = False
-    joiner_emit_spec: Optional[dict[str, Any]] = None
-    consumes_joiner_secrets_from: Optional[list[str]] = None
-    joiner_consume_spec: Optional[dict[str, Any]] = None
-    snapshot_schedule: Optional[dict[str, Any]] = None
-    required_interfaces: Optional[list[dict[str, Any]]] = None
+    joiner_emit_spec: dict[str, Any] | None = None
+    consumes_joiner_secrets_from: list[str] | None = None
+    joiner_consume_spec: dict[str, Any] | None = None
+    snapshot_schedule: dict[str, Any] | None = None
+    required_interfaces: list[dict[str, Any]] | None = None
 
     # Existing legacy columns (preserved; some authors still use them)
-    category: Optional[str] = None
-    snap_name: Optional[str] = None
-    snap_channel: Optional[str] = "stable"
+    category: str | None = None
+    snap_name: str | None = None
+    snap_channel: str | None = "stable"
     snap_classic: bool = False
-    cloud_init_content: Optional[str] = None
-    lxd_image_alias: Optional[str] = None
-    lxd_image_url: Optional[str] = None
-    lxd_profiles: Optional[list[str]] = None
+    cloud_init_content: str | None = None
+    lxd_image_alias: str | None = None
+    lxd_image_url: str | None = None
+    lxd_profiles: list[str] | None = None
     is_hypervisor_config: bool = False
-    dependencies: Optional[list[int]] = None
+    dependencies: list[int] | None = None
     min_ram_mb: Annotated[int, Field(ge=0)] = 0
     min_disk_gb: Annotated[int, Field(ge=0)] = 0
     required_architecture: Literal["amd64", "arm64", "any"] = "any"
@@ -321,9 +320,9 @@ class BiomeCreate(BaseModel):
 
     # Signing-related metadata (set by the sign endpoint, but accepted
     # here for already-signed authoring uploads).
-    signing_key_id: Optional[str] = None
-    sbom_url: Optional[str] = None
-    registry_url: Optional[str] = None
+    signing_key_id: str | None = None
+    sbom_url: str | None = None
+    registry_url: str | None = None
 
 
 class BiomeSignRequest(BaseModel):
@@ -335,7 +334,7 @@ class BiomeSignRequest(BaseModel):
 class BiomeUpgradeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target_version: Annotated[str, Field(min_length=1, max_length=64)]
-    approval_token: Optional[str] = None
+    approval_token: str | None = None
     # Either a named strategy ("auto"/"canary") or an explicit orchestration
     # config dict (e.g. {"batch_size": 2}) consumed by
     # ``_execute_upgrade_orchestration`` -- see app/api/biomes.py.
@@ -346,16 +345,16 @@ class NodeBiomeAssignRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     biome_id: Annotated[int, Field(gt=0)]
     phase: BiomePhase = "post_deploy"
-    depends_on_biome_instance_id: Optional[Annotated[int, Field(gt=0)]] = None
+    depends_on_biome_instance_id: Annotated[int, Field(gt=0)] | None = None
 
-    @model_validator(mode='before')
+    @model_validator(mode="before")
     @classmethod
     def _remap_egg_fields(cls, data: Any) -> Any:
         """Backward-compat: accept egg_* fields and remap to biome_* fields."""
         if isinstance(data, dict):
             data = dict(data)
-            if 'egg_id' in data and 'biome_id' not in data:
-                data['biome_id'] = data.pop('egg_id')
-            if 'depends_on_egg_instance_id' in data and 'depends_on_biome_instance_id' not in data:
-                data['depends_on_biome_instance_id'] = data.pop('depends_on_egg_instance_id')
+            if "egg_id" in data and "biome_id" not in data:
+                data["biome_id"] = data.pop("egg_id")
+            if "depends_on_egg_instance_id" in data and "depends_on_biome_instance_id" not in data:
+                data["depends_on_biome_instance_id"] = data.pop("depends_on_egg_instance_id")
         return data

@@ -23,15 +23,13 @@ from __future__ import annotations
 
 import importlib
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-from quart import Quart, g
-
 from app.api import primary as primary_module
 from app.api.primary import _get_joiner_secrets, _rotate_bootstrap_ca
-
+from quart import Quart, g
 
 # =============================================================================
 # Seed helpers
@@ -47,7 +45,7 @@ def _seed_biome(dal_db: Any, **overrides: Any) -> int:
 
 
 def _seed_joiner_secret(
-    dal_db: Any, *, emitter_biome_id: Optional[int] = None, **overrides: Any
+    dal_db: Any, *, emitter_biome_id: int | None = None, **overrides: Any
 ) -> str:
     """Insert a real ``joiner_secrets`` row via penguin-dal; return its id (str)."""
     if emitter_biome_id is None:
@@ -67,9 +65,9 @@ def _seed_joiner_secret(
         dek_wrapped=b"vault:v1:DEK",
         vault_kek_name="gough-joiner-dek-wrap",
         ttl_seconds=3600,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=12),
+        expires_at=datetime.now(UTC) + timedelta(hours=12),
         rotation_class="vault-unseal",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     base.update(overrides)
     base["id"] = str(base["id"])
@@ -83,10 +81,13 @@ def _seed_node(dal_db: Any, **overrides: Any) -> int:
     ORM-side ``default=``, invisible to penguin-dal's reflected-table
     insert) -- supplied explicitly, same as every other direct-insert seed
     helper in this test suite."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     base: dict[str, Any] = dict(
-        name=f"node-{uuid.uuid4().hex[:8]}", state="new", tenant_id="acme",
-        created_at=now, updated_at=now,
+        name=f"node-{uuid.uuid4().hex[:8]}",
+        state="new",
+        tenant_id="acme",
+        created_at=now,
+        updated_at=now,
     )
     base.update(overrides)
     return int(dal_db.nodes.insert(**base))
@@ -105,16 +106,22 @@ class TestGetJoinerSecrets:
         """Filter case: cluster_id match + allowlisted extractor_name."""
         cluster_id = str(uuid.uuid4())
         _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, extractor_name="kubeadm_join_token",
+            pg_db,
+            cluster_id=cluster_id,
+            extractor_name="kubeadm_join_token",
             ciphertext=b"tok",
         )
         _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, extractor_name="kubeadm_ca_hash",
+            pg_db,
+            cluster_id=cluster_id,
+            extractor_name="kubeadm_ca_hash",
             ciphertext=b"hash",
         )
         # Not in the allowlist -- must be excluded from the result.
         _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, extractor_name="not_relevant",
+            pg_db,
+            cluster_id=cluster_id,
+            extractor_name="not_relevant",
             ciphertext=b"x",
         )
 
@@ -128,12 +135,16 @@ class TestGetJoinerSecrets:
     async def test_excludes_revoked_and_expired(self, pg_db: Any) -> None:
         cluster_id = str(uuid.uuid4())
         _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, extractor_name="kubeadm_join_token",
-            revoked_at=datetime.now(timezone.utc),
+            pg_db,
+            cluster_id=cluster_id,
+            extractor_name="kubeadm_join_token",
+            revoked_at=datetime.now(UTC),
         )
         _seed_joiner_secret(
-            pg_db, cluster_id=cluster_id, extractor_name="kubeadm_ca_hash",
-            expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            pg_db,
+            cluster_id=cluster_id,
+            extractor_name="kubeadm_ca_hash",
+            expires_at=datetime.now(UTC) - timedelta(hours=1),
         )
 
         secrets = await _get_joiner_secrets(pg_db, cluster_id)
@@ -199,10 +210,7 @@ def _build_app(*, dal_db: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Quart, 
         g.current_user = {
             "_jwt_payload": {
                 "tenant": "default",
-                "scope": (
-                    "gough.cluster.read gough.cluster.admin "
-                    "gough.cluster.superadmin"
-                ),
+                "scope": ("gough.cluster.read gough.cluster.admin gough.cluster.superadmin"),
                 "sub": "test-operator",
             }
         }
@@ -314,9 +322,7 @@ class TestFrontendSwitchPrimaryNodeLookup:
             return {}
 
         app, primary_mod = _build_app(dal_db=pg_db, monkeypatch=monkeypatch)
-        monkeypatch.setattr(
-            primary_mod, "_update_endpoint_on_nodes", fake_update_endpoint
-        )
+        monkeypatch.setattr(primary_mod, "_update_endpoint_on_nodes", fake_update_endpoint)
         monkeypatch.setattr(primary_mod, "_emit_gracious_arp", strict_fake_arp)
 
         client = app.test_client()
@@ -357,21 +363,18 @@ class TestRotateBootstrapCA:
                 "cloud_init_content TEXT)"
             )
             pg_db.executesql(
-                "INSERT INTO biome_templates (biome_kind, cloud_init_content) "
-                "VALUES (%s, %s)",
+                "INSERT INTO biome_templates (biome_kind, cloud_init_content) VALUES (%s, %s)",
                 ("k8s-helper", "ca: ---CA_CERT---\nother: unchanged"),
             )
             pg_db.executesql(
-                "INSERT INTO biome_templates (biome_kind, cloud_init_content) "
-                "VALUES (%s, %s)",
+                "INSERT INTO biome_templates (biome_kind, cloud_init_content) VALUES (%s, %s)",
                 ("other-kind", "ca: ---CA_CERT---"),
             )
 
             _rotate_bootstrap_ca(pg_db, "NEW-CERT-PEM")
 
             rows = pg_db.executesql(
-                "SELECT biome_kind, cloud_init_content FROM biome_templates "
-                "ORDER BY id",
+                "SELECT biome_kind, cloud_init_content FROM biome_templates ORDER BY id",
                 as_dict=True,
             )
             assert rows[0]["cloud_init_content"] == "ca: NEW-CERT-PEM\nother: unchanged"

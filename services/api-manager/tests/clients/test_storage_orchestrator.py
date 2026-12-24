@@ -14,7 +14,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from app.clients.storage_orchestrator import (
     StorageOrchestratorUnavailable,
     execute_stage,

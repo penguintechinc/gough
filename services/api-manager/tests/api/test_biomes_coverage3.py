@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import json
 import threading
-import uuid
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
 
 import pytest
 
@@ -229,7 +227,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_min_ram_violation(self, dal):
         """Test eligibility when node RAM is below biome requirement."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Create biome requiring 4GB RAM
         biome_id = dal.biomes.insert(
@@ -263,7 +261,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_min_disk_violation(self, dal):
         """Test eligibility when node disk is below biome requirement."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         biome_id = dal.biomes.insert(
             tenant_id="__default__",
@@ -295,7 +293,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_architecture_mismatch(self, dal):
         """Test eligibility when node architecture doesn't match."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         biome_id = dal.biomes.insert(
             tenant_id="__default__",
@@ -327,7 +325,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_architecture_any_matches_all(self, dal):
         """Test eligibility when biome requires 'any' architecture."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         biome_id = dal.biomes.insert(
             tenant_id="__default__",
@@ -359,7 +357,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_resource_constraint_with_invalid_values(self, dal):
         """Test eligibility when hardware values are unparseable."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         biome_id = dal.biomes.insert(
             tenant_id="__default__",
@@ -393,7 +391,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_resource_constraint_no_hardware_json(self, dal):
         """Test eligibility when node has no hardware_json."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         biome_id = dal.biomes.insert(
             tenant_id="__default__",
@@ -425,7 +423,7 @@ class TestResourceConstraintValidation:
     @pytest.mark.asyncio
     async def test_all_resource_constraints_satisfied(self, dal):
         """Test eligibility when all resource constraints are met."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         biome_id = dal.biomes.insert(
             tenant_id="__default__",

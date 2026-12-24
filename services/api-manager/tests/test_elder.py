@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from app.integrations.elder import (
     AppEndpoint,
     ElderAuthError,
@@ -18,7 +16,6 @@ from app.integrations.elder import (
     HostRegistration,
     get_elder_client,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -445,7 +442,9 @@ class TestRegisterApp:
         await c._ensure_client()
         c._client.request = AsyncMock(return_value=_make_response(201, {}))
         await c.register_app(
-            "myapp", ["h1", "h2"], 9090,
+            "myapp",
+            ["h1", "h2"],
+            9090,
             protocol="grpc",
             path="/grpc",
             health_check_url="http://h1:9090/health",

@@ -36,9 +36,7 @@ ADMIN_ENV_VARS = (
 
 
 @pytest.fixture()
-def sqlite_env(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> dict[str, pathlib.Path]:
+def sqlite_env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, pathlib.Path]:
     """Point Config at a fresh sqlite file and isolate every ADMIN_* variable.
 
     ``init_db`` builds its URI from the base ``Config`` class, so the class
@@ -116,9 +114,7 @@ def test_source_has_no_hardcoded_admin_password() -> None:
     app_root = pathlib.Path(__file__).resolve().parents[2] / "app"
     files = list(app_root.rglob("*.py"))
     assert files, "scanned zero files -- wrong root"
-    default_fallback = re.compile(
-        r"""(getenv|environ\.get)\(\s*["']ADMIN_PASSWORD["']\s*,"""
-    )
+    default_fallback = re.compile(r"""(getenv|environ\.get)\(\s*["']ADMIN_PASSWORD["']\s*,""")
     offenders = [
         f"{p.relative_to(app_root)}"
         for p in files
@@ -332,10 +328,9 @@ async def test_weak_password_aborts_real_app_startup(
     sqlite_env: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The bootstrap error is not swallowed by init_db's degraded-DB handling."""
-    from quart.testing.app import LifespanError
-
     from app import create_app
     from app.security.admin_bootstrap import AdminBootstrapError
+    from quart.testing.app import LifespanError
 
     monkeypatch.setenv("ADMIN_PASSWORD", "changeme123")
     app = await create_app(_flow_config())
@@ -377,9 +372,7 @@ async def test_must_change_password_gate(
     normal_routes = ("/api/v1/auth/me", "/api/v1/audit/events")
 
     transport = httpx.ASGITransport(app=booted_app.asgi_app)
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://testserver"
-    ) as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
         r = await c.post(
             "/api/v1/auth/login",
             json={"email": "admin@gough.local", "password": one_time},
@@ -435,9 +428,7 @@ async def test_flagged_user_can_log_out(
     """Logout stays reachable while the must-change flag is set."""
     one_time = _read_generated_password(sqlite_env["cred"])
     transport = httpx.ASGITransport(app=booted_app.asgi_app)
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://testserver"
-    ) as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
         r = await c.post(
             "/api/v1/auth/login",
             json={"email": "admin@gough.local", "password": one_time},

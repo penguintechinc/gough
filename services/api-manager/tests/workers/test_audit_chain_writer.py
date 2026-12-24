@@ -24,13 +24,11 @@ import asyncio
 import json
 import os
 import threading
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional, cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from penguin_dal import DB
-
 from app.db.rls import install_rls_events, set_current_tenant
 from app.security.audit_chain import ZERO_HASH, compute_chain_hash, generate_uuidv7
 from app.workers import audit_chain_writer as acw_module
@@ -40,6 +38,7 @@ from app.workers.audit_chain_writer import (
     NotLeaderError,
     OffsiteMirrorConfig,
 )
+from penguin_dal import DB
 
 
 def _rows(result: Any) -> list[tuple[Any, ...]]:
@@ -67,20 +66,19 @@ def _seed_event(
     actor_sub: str = "user@x",
     action: str = "node.create",
     resource_kind: str = "node",
-    ts: Optional[datetime] = None,
+    ts: datetime | None = None,
     cluster_id: str = "test-cluster",
 ) -> dict[str, Any]:
     """Insert a real, correctly-chained ``audit_events`` row at a chosen ``ts``."""
 
-    ts = ts or datetime.now(timezone.utc)
+    ts = ts or datetime.now(UTC)
     prev_rows = _rows(
         db.executesql("SELECT hash FROM audit_events ORDER BY ts DESC, id DESC LIMIT 1")
     )
     prev_hash_raw = prev_rows[0][0] if prev_rows else None
     prev_hash = (
         bytes(prev_hash_raw)
-        if isinstance(prev_hash_raw, (bytes, bytearray, memoryview))
-        and len(prev_hash_raw) == 32
+        if isinstance(prev_hash_raw, (bytes, bytearray, memoryview)) and len(prev_hash_raw) == 32
         else ZERO_HASH
     )
 
@@ -147,16 +145,14 @@ class StubLeaseClient:
     """Pluggable lease client that the writer accepts in place of the module."""
 
     def __init__(self) -> None:
-        self.holder: Optional[str] = None
+        self.holder: str | None = None
         self.version = 0
 
-    def acquire(
-        self, db_session: Any, lease_name: str, ttl_seconds: int, holder_id: str
-    ) -> Any:
+    def acquire(self, db_session: Any, lease_name: str, ttl_seconds: int, holder_id: str) -> Any:
         if self.holder is None or self.holder == holder_id:
             self.holder = holder_id
             self.version += 1
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             return ll.LeaderLeaseHandle(
                 lease_name=lease_name,
                 holder_id=holder_id,
@@ -206,9 +202,7 @@ def test_leader_can_append_non_leader_raises_not_leader(pg_db: DB) -> None:
     assert b.try_acquire_leadership() is False
 
     before_append_calls = acw_module.APPEND_COUNTER.inc.call_count
-    event = a.append_event(
-        actor_sub="alice", action="node.create", resource_kind="node"
-    )
+    event = a.append_event(actor_sub="alice", action="node.create", resource_kind="node")
     assert event.actor_sub == "alice"
     assert acw_module.APPEND_COUNTER.inc.call_count == before_append_calls + 1
 
@@ -223,9 +217,7 @@ def test_leader_can_append_non_leader_raises_not_leader(pg_db: DB) -> None:
 
 def test_release_leadership_clears_handle(pg_db: DB) -> None:
     lease = StubLeaseClient()
-    w = AuditChainWriter(
-        pg_db, vault_client=None, leader_lease_client=lease, replica_id="A"
-    )
+    w = AuditChainWriter(pg_db, vault_client=None, leader_lease_client=lease, replica_id="A")
     assert w.try_acquire_leadership() is True
     assert w.is_leader() is True
     assert w.release_leadership() is True
@@ -236,9 +228,7 @@ def test_release_leadership_clears_handle(pg_db: DB) -> None:
 
 def test_append_persists_row_via_real_transaction(pg_db: DB) -> None:
     lease = StubLeaseClient()
-    w = AuditChainWriter(
-        pg_db, vault_client=None, leader_lease_client=lease, replica_id="A"
-    )
+    w = AuditChainWriter(pg_db, vault_client=None, leader_lease_client=lease, replica_id="A")
     assert w.try_acquire_leadership() is True
     event = w.append_event(actor_sub="x", action="y", resource_kind="z")
 
@@ -309,8 +299,8 @@ def test_concurrent_append_serializes_and_never_forks_chain(pg_db: DB) -> None:
             lease_name=acw_module.LEASE_NAME,
             holder_id="A",
             ttl_seconds=60,
-            acquired_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+            acquired_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
             version=1,
         )
         return w
@@ -318,9 +308,7 @@ def test_concurrent_append_serializes_and_never_forks_chain(pg_db: DB) -> None:
     def worker(name: str) -> None:
         barrier.wait()
         try:
-            make_writer().append_event(
-                actor_sub=name, action="node.create", resource_kind="node"
-            )
+            make_writer().append_event(actor_sub=name, action="node.create", resource_kind="node")
         except Exception as exc:  # noqa: BLE001
             with lock:
                 errors.append(exc)
@@ -337,17 +325,11 @@ def test_concurrent_append_serializes_and_never_forks_chain(pg_db: DB) -> None:
     # against real concurrent timing. Any other exception type fails the
     # test outright.
     for exc in errors:
-        assert "SerializationFailure" in repr(
-            exc
-        ), f"non-retriable append_event failure: {exc!r}"
+        assert "SerializationFailure" in repr(exc), f"non-retriable append_event failure: {exc!r}"
     for name in [f"writer-retry-{i}" for i in range(len(errors))]:
-        make_writer().append_event(
-            actor_sub=name, action="node.create", resource_kind="node"
-        )
+        make_writer().append_event(actor_sub=name, action="node.create", resource_kind="node")
 
-    rows = _rows(
-        pg_db.executesql("SELECT id, prev_hash, hash FROM audit_events ORDER BY id ASC")
-    )
+    rows = _rows(pg_db.executesql("SELECT id, prev_hash, hash FROM audit_events ORDER BY id ASC"))
     assert len(rows) == n
 
     hashes = [bytes(r[2]) for r in rows]
@@ -363,9 +345,7 @@ def test_concurrent_append_serializes_and_never_forks_chain(pg_db: DB) -> None:
 
 def test_append_invokes_advisory_lock_and_serializable(pg_db: DB) -> None:
     lease = StubLeaseClient()
-    w = AuditChainWriter(
-        pg_db, vault_client=None, leader_lease_client=lease, replica_id="A"
-    )
+    w = AuditChainWriter(pg_db, vault_client=None, leader_lease_client=lease, replica_id="A")
     assert w.try_acquire_leadership() is True
     # No exception means both SET TRANSACTION ISOLATION LEVEL SERIALIZABLE and
     # pg_advisory_xact_lock succeeded against real Postgres inside the shared tx.
@@ -457,7 +437,7 @@ def test_verify_chain_scheduled_fails_closed_without_sentinel_would_lie(
 
 
 def test_tampering_detected_metric_increments_and_nats_emitted(pg_db: DB) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     _seed_event(pg_db, ts=now - timedelta(minutes=10))
     bad = _seed_event(pg_db, ts=now - timedelta(minutes=5))
     pg_db.executesql(
@@ -510,7 +490,7 @@ async def _run_verify_in_loop(
 
 
 def test_verify_clean_chain_emits_no_event(pg_db: DB) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     _seed_event(pg_db, ts=now - timedelta(minutes=10))
     _seed_event(pg_db, ts=now - timedelta(minutes=5))
     _seed_event(pg_db, ts=now - timedelta(minutes=1))
@@ -537,7 +517,7 @@ def test_verify_clean_chain_emits_no_event(pg_db: DB) -> None:
 def test_verify_window_respected(pg_db: DB) -> None:
     """Rows older than 24 h are ignored even if tampered."""
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old = _seed_event(pg_db, ts=now - timedelta(hours=48))
     pg_db.executesql(
         "UPDATE audit_events SET hash = %(hash)s WHERE id = %(id)s",
@@ -609,7 +589,7 @@ def fake_s3_session() -> Any:
             }
             return {"ETag": "fake-etag"}
 
-        async def __aenter__(self) -> "FakeS3Client":
+        async def __aenter__(self) -> FakeS3Client:
             return self
 
         async def __aexit__(self, *exc: Any) -> None:
@@ -620,10 +600,8 @@ def fake_s3_session() -> Any:
 
 @pytest.mark.skip(reason=_OFFSITE_MIRROR_SKIP_REASON)
 @pytest.mark.asyncio
-async def test_offsite_mirror_ships_every_committed_row(
-    pg_db: DB, fake_s3_session: Any
-) -> None:
-    now = datetime.now(timezone.utc)
+async def test_offsite_mirror_ships_every_committed_row(pg_db: DB, fake_s3_session: Any) -> None:
+    now = datetime.now(UTC)
     rows = [_seed_event(pg_db, ts=now - timedelta(minutes=10 - i)) for i in range(5)]
 
     def factory(cfg: OffsiteMirrorConfig) -> Any:
@@ -654,7 +632,7 @@ async def test_offsite_mirror_ships_every_committed_row(
     assert sample["ObjectLockMode"] == "COMPLIANCE"
     assert sample["ServerSideEncryption"] == "AES256"
     retain = sample["ObjectLockRetainUntilDate"]
-    assert retain - datetime.now(timezone.utc) > timedelta(days=2554)
+    assert retain - datetime.now(UTC) > timedelta(days=2554)
 
     payload = json.loads(sample["Body"].decode("utf-8"))
     assert "id" in payload and "hash" in payload
@@ -662,9 +640,7 @@ async def test_offsite_mirror_ships_every_committed_row(
 
 @pytest.mark.skip(reason=_OFFSITE_MIRROR_SKIP_REASON)
 @pytest.mark.asyncio
-async def test_offsite_mirror_uses_kms_when_configured(
-    pg_db: DB, fake_s3_session: Any
-) -> None:
+async def test_offsite_mirror_uses_kms_when_configured(pg_db: DB, fake_s3_session: Any) -> None:
     _seed_event(pg_db)
 
     class _Vault:
@@ -713,7 +689,7 @@ async def test_offsite_mirror_recovers_from_transient_error(pg_db: DB) -> None:
             self.objects[kwargs["Key"]] = kwargs
             return {"ETag": "x"}
 
-        async def __aenter__(self) -> "FlakyS3":
+        async def __aenter__(self) -> FlakyS3:
             return self
 
         async def __aexit__(self, *exc: Any) -> None:
@@ -833,9 +809,7 @@ async def test_start_offsite_mirror_aioboto3_import_error() -> None:
     """start_offsite_mirror raises OffsiteMirrorError when aioboto3 missing."""
     from app.workers.audit_chain_writer import OffsiteMirrorError
 
-    writer = AuditChainWriter(
-        db_session=MagicMock(), vault_client=None, s3_session_factory=None
-    )
+    writer = AuditChainWriter(db_session=MagicMock(), vault_client=None, s3_session_factory=None)
 
     with patch("builtins.__import__", side_effect=ImportError("aioboto3 not found")):
         with pytest.raises(OffsiteMirrorError, match="aioboto3 is required"):
@@ -876,7 +850,7 @@ def test_verify_chain_single_event(pg_db: DB) -> None:
 
 
 def test_verify_chain_multiple_valid_events(pg_db: DB) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for i in range(5):
         _seed_event(pg_db, ts=now - timedelta(minutes=5 - i))
 
@@ -890,7 +864,7 @@ def test_verify_chain_multiple_valid_events(pg_db: DB) -> None:
 
 
 def test_verify_chain_multiple_breaks(pg_db: DB) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     _seed_event(pg_db, ts=now - timedelta(minutes=10))
     event2 = _seed_event(pg_db, ts=now - timedelta(minutes=5))
     _seed_event(pg_db, ts=now - timedelta(minutes=1))
@@ -919,27 +893,21 @@ def test_verify_chain_multiple_breaks(pg_db: DB) -> None:
 
 def test_is_leader_without_handle(pg_db: DB) -> None:
     lease = StubLeaseClient()
-    w = AuditChainWriter(
-        pg_db, vault_client=None, leader_lease_client=lease, replica_id="A"
-    )
+    w = AuditChainWriter(pg_db, vault_client=None, leader_lease_client=lease, replica_id="A")
 
     assert w.is_leader() is False
 
 
 def test_release_leadership_without_handle(pg_db: DB) -> None:
     lease = StubLeaseClient()
-    w = AuditChainWriter(
-        pg_db, vault_client=None, leader_lease_client=lease, replica_id="A"
-    )
+    w = AuditChainWriter(pg_db, vault_client=None, leader_lease_client=lease, replica_id="A")
 
     assert w.release_leadership() is False
 
 
 def test_try_acquire_leadership_twice(pg_db: DB) -> None:
     lease = StubLeaseClient()
-    w = AuditChainWriter(
-        pg_db, vault_client=None, leader_lease_client=lease, replica_id="A"
-    )
+    w = AuditChainWriter(pg_db, vault_client=None, leader_lease_client=lease, replica_id="A")
 
     assert w.try_acquire_leadership() is True
     assert w.try_acquire_leadership() is True
@@ -966,7 +934,7 @@ def test_append_event_with_custom_cluster_id(pg_db: DB) -> None:
 
 
 def test_verify_chain_window_boundary(pg_db: DB) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_hours = 24
 
     _seed_event(pg_db, ts=now - timedelta(hours=23, minutes=59))

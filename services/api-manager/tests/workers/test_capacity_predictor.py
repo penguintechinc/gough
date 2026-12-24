@@ -14,12 +14,10 @@ Coverage:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
-
 from app.clients.waddleai import (
     ClusterAggregate,
     ForecastBundle,
@@ -33,7 +31,6 @@ from app.workers.capacity_predictor import (
     ClusterUsageSnapshot,
     NodeUsageSnapshot,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -95,13 +92,11 @@ def predictor_with_cache(mock_prometheus, mock_waddleai, mock_redis):
 
 class TestComputeForecast:
     @pytest.mark.asyncio
-    async def test_forecast_waddleai_success(
-        self, predictor_no_cache, mock_waddleai
-    ):
+    async def test_forecast_waddleai_success(self, predictor_no_cache, mock_waddleai):
         """WaddleAI 200 → ForecastBundle returned."""
         bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             confidence="high",
             per_node=[
                 NodeForecast(
@@ -127,9 +122,7 @@ class TestComputeForecast:
         )
         mock_waddleai.forecast.return_value = bundle
 
-        result_bundle, raw_result = await predictor_no_cache.compute_forecast(
-            horizon_days=7
-        )
+        result_bundle, raw_result = await predictor_no_cache.compute_forecast(horizon_days=7)
 
         assert isinstance(result_bundle, ForecastBundle)
         assert result_bundle.horizon_days == 7
@@ -150,9 +143,7 @@ class TestComputeForecast:
         )
         mock_waddleai.forecast.return_value = degraded
 
-        result_bundle, raw_result = await predictor_no_cache.compute_forecast(
-            horizon_days=7
-        )
+        result_bundle, raw_result = await predictor_no_cache.compute_forecast(horizon_days=7)
 
         assert isinstance(result_bundle, ForecastBundle)
         assert result_bundle.confidence == "low"
@@ -168,14 +159,10 @@ class TestComputeForecast:
         self, predictor_no_cache, mock_waddleai, mock_prometheus
     ):
         """WaddleAI 5xx → synthesized fallback forecast."""
-        unavailable = WaddleAIUnavailableResponse(
-            status_code=503, diagnostic="upstream_503"
-        )
+        unavailable = WaddleAIUnavailableResponse(status_code=503, diagnostic="upstream_503")
         mock_waddleai.forecast.return_value = unavailable
 
-        result_bundle, raw_result = await predictor_no_cache.compute_forecast(
-            horizon_days=7
-        )
+        result_bundle, raw_result = await predictor_no_cache.compute_forecast(horizon_days=7)
 
         assert isinstance(result_bundle, ForecastBundle)
         assert result_bundle.confidence == "low"
@@ -187,30 +174,36 @@ class TestComputeForecast:
         """node_ids filter is passed to WaddleAI client."""
         bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             cluster=ClusterAggregate(
-                cpu_used_pct=0, cpu_predicted_pct=0, ram_used_pct=0,
-                ram_predicted_pct=0, disk_used_pct=0, disk_predicted_pct=0,
+                cpu_used_pct=0,
+                cpu_predicted_pct=0,
+                ram_used_pct=0,
+                ram_predicted_pct=0,
+                disk_used_pct=0,
+                disk_predicted_pct=0,
             ),
         )
         mock_waddleai.forecast.return_value = bundle
 
         await predictor_no_cache.compute_forecast(horizon_days=7, node_ids=[1, 2])
 
-        mock_waddleai.forecast.assert_called_once_with(
-            horizon_days=7, node_ids=[1, 2]
-        )
+        mock_waddleai.forecast.assert_called_once_with(horizon_days=7, node_ids=[1, 2])
 
     @pytest.mark.asyncio
     async def test_forecast_cache_hit(self, predictor_with_cache, mock_waddleai):
         """Cache hit → returns bundle, raw_result is "ok" (not recomputed)."""
         cached_bundle = ForecastBundle(
             horizon_days=7,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
             confidence="high",
             cluster=ClusterAggregate(
-                cpu_used_pct=10, cpu_predicted_pct=10, ram_used_pct=10,
-                ram_predicted_pct=10, disk_used_pct=10, disk_predicted_pct=10,
+                cpu_used_pct=10,
+                cpu_predicted_pct=10,
+                ram_used_pct=10,
+                ram_predicted_pct=10,
+                disk_used_pct=10,
+                disk_predicted_pct=10,
             ),
         )
         import json
@@ -218,9 +211,7 @@ class TestComputeForecast:
         cached_json = json.dumps(cached_bundle.model_dump(mode="json"))
         predictor_with_cache._redis.get.return_value = cached_json
 
-        result_bundle, raw_result = await predictor_with_cache.compute_forecast(
-            horizon_days=7
-        )
+        result_bundle, raw_result = await predictor_with_cache.compute_forecast(horizon_days=7)
 
         assert isinstance(result_bundle, ForecastBundle)
         assert raw_result == "ok"
@@ -236,16 +227,24 @@ class TestComputeForecast:
     @pytest.mark.asyncio
     async def test_forecast_horizon_1_7_30(self, predictor_no_cache, mock_waddleai):
         """All valid horizons {1,7,30} are accepted."""
+
         def make_bundle(h):
             return ForecastBundle(
                 horizon_days=h,
-                generated_at=datetime.now(timezone.utc),
+                generated_at=datetime.now(UTC),
                 cluster=ClusterAggregate(
-                    cpu_used_pct=0, cpu_predicted_pct=0, ram_used_pct=0,
-                    ram_predicted_pct=0, disk_used_pct=0, disk_predicted_pct=0,
+                    cpu_used_pct=0,
+                    cpu_predicted_pct=0,
+                    ram_used_pct=0,
+                    ram_predicted_pct=0,
+                    disk_used_pct=0,
+                    disk_predicted_pct=0,
                 ),
             )
-        mock_waddleai.forecast.side_effect = lambda horizon_days=7, node_ids=None: make_bundle(horizon_days)
+
+        mock_waddleai.forecast.side_effect = lambda horizon_days=7, node_ids=None: make_bundle(
+            horizon_days
+        )
 
         for h in [1, 7, 30]:
             result, _ = await predictor_no_cache.compute_forecast(horizon_days=h)
@@ -276,13 +275,9 @@ class TestComputeRisks:
         assert confidence == "high"
 
     @pytest.mark.asyncio
-    async def test_risks_waddleai_402_degraded(
-        self, predictor_no_cache, mock_waddleai
-    ):
+    async def test_risks_waddleai_402_degraded(self, predictor_no_cache, mock_waddleai):
         """WaddleAI 402 → empty list, low confidence."""
-        degraded = WaddleAIDegradedResponse(
-            status_code=402, waddleai_message="license required"
-        )
+        degraded = WaddleAIDegradedResponse(status_code=402, waddleai_message="license required")
         mock_waddleai.risks.return_value = degraded
 
         items, raw_result, confidence = await predictor_no_cache.compute_risks()
@@ -292,13 +287,9 @@ class TestComputeRisks:
         assert confidence == "low"
 
     @pytest.mark.asyncio
-    async def test_risks_waddleai_5xx_unavailable(
-        self, predictor_no_cache, mock_waddleai
-    ):
+    async def test_risks_waddleai_5xx_unavailable(self, predictor_no_cache, mock_waddleai):
         """WaddleAI 5xx → empty list, low confidence."""
-        unavailable = WaddleAIUnavailableResponse(
-            status_code=500, diagnostic="upstream_500"
-        )
+        unavailable = WaddleAIUnavailableResponse(status_code=500, diagnostic="upstream_500")
         mock_waddleai.risks.return_value = unavailable
 
         items, raw_result, confidence = await predictor_no_cache.compute_risks()
@@ -323,9 +314,7 @@ class TestComputeRisks:
         """Cache hit → returns items, raw_result is "ok" (not recomputed)."""
         import json
 
-        cached_risks = [
-            {"node_id": 1, "risk_score": 0.8, "horizon_days": 7, "drivers": []}
-        ]
+        cached_risks = [{"node_id": 1, "risk_score": 0.8, "horizon_days": 7, "drivers": []}]
         cached_json = json.dumps(cached_risks)
         predictor_with_cache._redis.get.return_value = cached_json
 
@@ -339,9 +328,7 @@ class TestComputeRisks:
         mock_waddleai.risks.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_risks_sorted_desc_by_score(
-        self, predictor_no_cache, mock_waddleai
-    ):
+    async def test_risks_sorted_desc_by_score(self, predictor_no_cache, mock_waddleai):
         """Results are sorted descending by risk_score."""
         risks = [
             NodeRiskScore(node_id=3, risk_score=0.2),
@@ -371,12 +358,18 @@ class TestSynthesizeForecast:
         """Synthesized forecast includes per-node data from Prometheus."""
         mock_prometheus.snapshot_node_usage.return_value = [
             NodeUsageSnapshot(
-                node_id=1, cpu_used_pct=50.0, ram_used_pct=40.0,
-                disk_used_pct=70.0, net_used_bps=1024.0,
+                node_id=1,
+                cpu_used_pct=50.0,
+                ram_used_pct=40.0,
+                disk_used_pct=70.0,
+                net_used_bps=1024.0,
             ),
             NodeUsageSnapshot(
-                node_id=2, cpu_used_pct=20.0, ram_used_pct=30.0,
-                disk_used_pct=60.0, net_used_bps=512.0,
+                node_id=2,
+                cpu_used_pct=20.0,
+                ram_used_pct=30.0,
+                disk_used_pct=60.0,
+                net_used_bps=512.0,
             ),
         ]
         mock_prometheus.snapshot_cluster_usage.return_value = ClusterUsageSnapshot(
@@ -386,9 +379,7 @@ class TestSynthesizeForecast:
         unavailable = WaddleAIUnavailableResponse(status_code=503)
         predictor_no_cache._waddleai.forecast.return_value = unavailable
 
-        bundle, raw_result = await predictor_no_cache.compute_forecast(
-            horizon_days=7
-        )
+        bundle, raw_result = await predictor_no_cache.compute_forecast(horizon_days=7)
 
         assert bundle.confidence == "low"
         assert len(bundle.per_node) == 2
@@ -399,9 +390,7 @@ class TestSynthesizeForecast:
         assert bundle.per_node[0].ram_predicted_pct == 40.0
 
     @pytest.mark.asyncio
-    async def test_synthesize_forecast_all_zeros_on_prom_failure(
-        self, predictor_no_cache
-    ):
+    async def test_synthesize_forecast_all_zeros_on_prom_failure(self, predictor_no_cache):
         """Prometheus error → synthesized forecast with zeros."""
         mock_prometheus = AsyncMock()
         mock_prometheus.snapshot_node_usage.side_effect = Exception("Prom down")
@@ -424,8 +413,11 @@ class TestSynthesizeForecast:
         """Percentages are clamped to [0,100] range."""
         mock_prometheus.snapshot_node_usage.return_value = [
             NodeUsageSnapshot(
-                node_id=1, cpu_used_pct=150.0, ram_used_pct=-10.0,
-                disk_used_pct=float('nan'), net_used_bps=1024.0,
+                node_id=1,
+                cpu_used_pct=150.0,
+                ram_used_pct=-10.0,
+                disk_used_pct=float("nan"),
+                net_used_bps=1024.0,
             ),
         ]
         mock_prometheus.snapshot_cluster_usage.return_value = ClusterUsageSnapshot(

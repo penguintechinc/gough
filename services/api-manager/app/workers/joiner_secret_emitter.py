@@ -24,12 +24,13 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable, Optional, Protocol
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 
-from pydantic import BaseModel
 from penguin_dal import DB, Row
+from pydantic import BaseModel
 
 from app.clients.vault import VaultClient
 from app.db.rls import CROSS_TENANT_SENTINEL, get_current_tenant, set_current_tenant
@@ -40,7 +41,6 @@ from app.security.audit_chain import (
     generate_uuidv7,
 )
 from app.security.joiner_envelope import encrypt_envelope, zero_bytes
-
 
 VAULT_KEK_NAME = "gough-joiner-dek-wrap"
 
@@ -104,8 +104,8 @@ class ControlTunnelClient(Protocol):
         lxd_instance: str,
         url: str,
         method: str = "GET",
-        headers: Optional[dict[str, str]] = None,
-        body: Optional[bytes] = None,
+        headers: dict[str, str] | None = None,
+        body: bytes | None = None,
         timeout_seconds: int = 30,
     ) -> bytes: ...
 
@@ -135,9 +135,9 @@ class JoinerSecretMetadata:
     biome_kind: str
     extractor_name: str
     scope: str
-    rotation_class: Optional[str]
-    ttl_seconds: Optional[int]
-    expires_at: Optional[datetime]
+    rotation_class: str | None
+    ttl_seconds: int | None
+    expires_at: datetime | None
     audit_event_id: str
     emitter_biome_id: int
     emitter_node_id: int
@@ -150,7 +150,7 @@ class ExtractedMaterial:
     extractor_name: str
     plaintext: bytes
     ttl_seconds: int = 0
-    rotation_class: Optional[str] = None
+    rotation_class: str | None = None
 
 
 @dataclass(slots=True)
@@ -158,8 +158,8 @@ class EmitResult:
     """Result of a successful joiner secret emission."""
 
     joiner_secret_id: object  # uuid.UUID
-    audit_event_id: object    # uuid.UUID
-    expires_at: object        # datetime
+    audit_event_id: object  # uuid.UUID
+    expires_at: object  # datetime
 
 
 def persist_extracted_material(
@@ -169,7 +169,7 @@ def persist_extracted_material(
     tenant_id: str,
     biome_kind: str,
     emitter_biome_id: int,
-    emitter_node_id: Optional[int],
+    emitter_node_id: int | None,
     extractor_name: str,
     scope: str,
     vault_client: VaultClient,
@@ -179,9 +179,9 @@ def persist_extracted_material(
     action: str,
     resource_kind: str = "joiner_secret",
     vault_kek_name: str = VAULT_KEK_NAME,
-    request_id: Optional[str] = None,
-    reason: Optional[str] = None,
-) -> tuple[str, str, Optional[datetime]]:
+    request_id: str | None = None,
+    reason: str | None = None,
+) -> tuple[str, str, datetime | None]:
     """Envelope-encrypt already-extracted material and persist it atomically.
 
     Callers that already hold plaintext (e.g. ``app.api.joiner_secrets
@@ -245,14 +245,12 @@ def persist_extracted_material(
     )
 
     joiner_secret_id = uuid.uuid4()
-    now = datetime.now(timezone.utc)
-    expires_at: Optional[datetime] = None
+    now = datetime.now(UTC)
+    expires_at: datetime | None = None
     if material.ttl_seconds and material.ttl_seconds > 0:
         expires_at = now + timedelta(seconds=material.ttl_seconds)
 
-    prev_rows = tx.executesql(
-        "SELECT hash FROM audit_events ORDER BY ts DESC, id DESC LIMIT 1"
-    )
+    prev_rows = tx.executesql("SELECT hash FROM audit_events ORDER BY ts DESC, id DESC LIMIT 1")
     prev_hash_raw = prev_rows[0][0] if prev_rows else None
     prev_hash: bytes = (
         bytes(prev_hash_raw)
@@ -261,7 +259,7 @@ def persist_extracted_material(
     )
 
     event_id = generate_uuidv7()
-    ts_utc = datetime.now(timezone.utc)
+    ts_utc = datetime.now(UTC)
     after_json: dict[str, Any] = {
         "biome_kind": biome_kind,
         "extractor_name": extractor_name,
@@ -360,13 +358,13 @@ class _ExtractorSpec(BaseModel):
 
     name: str
     source: str
-    command: Optional[list[str]] = None
-    path: Optional[str] = None
-    url: Optional[str] = None
-    method: Optional[str] = None
-    config_key: Optional[str] = None
+    command: list[str] | None = None
+    path: str | None = None
+    url: str | None = None
+    method: str | None = None
+    config_key: str | None = None
     ttl_seconds: int = 0
-    rotation: Optional[str] = None
+    rotation: str | None = None
     scope: str = "cluster"
 
 
@@ -392,11 +390,11 @@ class JoinerSecretEmitter:
         db: DB,
         vault_client: VaultClient,
         control_tunnel_client: ControlTunnelClient,
-        nats_client: Optional[NatsPublisher] = None,
-        cluster_id: Optional[str] = None,
+        nats_client: NatsPublisher | None = None,
+        cluster_id: str | None = None,
         actor_sub: str = "system:api-manager",
         vault_kek_name: str = VAULT_KEK_NAME,
-        logger: Optional[logging.Logger] = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         """Initialize the emitter.
 
@@ -699,14 +697,14 @@ class JoinerSecretEmitter:
         extractor_name: str,
         scope: str,
         raw_bytes: bytes,
-        ttl_seconds: Optional[int],
-        rotation_class: Optional[str],
+        ttl_seconds: int | None,
+        rotation_class: str | None,
         emitter_biome_id: int,
         emitter_node_id: int,
         biome_kind: str,
         cluster_id: str,
         tenant_id: str,
-    ) -> tuple[str, str, Optional[datetime]]:
+    ) -> tuple[str, str, datetime | None]:
         """Encrypt + insert + audit inside one penguin-dal transaction.
 
         Thin wrapper over the module-level ``persist_extracted_material``
@@ -780,7 +778,7 @@ class JoinerSecretEmitter:
             f'"extractor_name":"{extractor_name}",'
             f'"scope":"{scope}"'
             "}"
-        ).encode("utf-8")
+        ).encode()
         try:
             self.nats.publish(subject, payload)
         except Exception as e:  # pragma: no cover - publisher errors logged, not raised
@@ -796,9 +794,7 @@ class JoinerSecretEmitter:
     # Helpers                                                            #
     # ------------------------------------------------------------------ #
 
-    def _load_context(
-        self, biome_instance_id: int
-    ) -> tuple[Row, Row, Row]:
+    def _load_context(self, biome_instance_id: int) -> tuple[Row, Row, Row]:
         """Load assignment + biome + node and validate ready state.
 
         Physical table is ``node_egg_assignments`` (``db.node_egg_assignments``)
@@ -807,15 +803,9 @@ class JoinerSecretEmitter:
         penguin-dal's reflected access (raw DB columns only) uses ``egg_id``
         directly, not ``biome_id``.
         """
-        assignment = (
-            self.db(self.db.node_egg_assignments.id == biome_instance_id)
-            .select()
-            .first()
-        )
+        assignment = self.db(self.db.node_egg_assignments.id == biome_instance_id).select().first()
         if assignment is None:
-            raise EmitterStateError(
-                f"biome_instance {biome_instance_id} not found"
-            )
+            raise EmitterStateError(f"biome_instance {biome_instance_id} not found")
         if assignment.status != "ready":
             raise EmitterStateError(
                 f"biome_instance {biome_instance_id} status is "
@@ -864,9 +854,7 @@ class JoinerSecretEmitter:
         return str(row.cluster_id)
 
     @staticmethod
-    def _derive_lxd_instance(
-        node: Row, biome: Row, assignment: Row
-    ) -> str:
+    def _derive_lxd_instance(node: Row, biome: Row, assignment: Row) -> str:
         """Derive the LXD instance name for the biome's workload.
 
         Spec convention: workloads run in an LXD instance named
@@ -881,9 +869,7 @@ class JoinerSecretEmitter:
         """Parse + validate ``joiner_emit_spec.extractors[]``."""
         spec = biome.joiner_emit_spec or {}
         if not isinstance(spec, dict):
-            raise ExtractorSpecError(
-                f"biome {biome.id}: joiner_emit_spec must be an object"
-            )
+            raise ExtractorSpecError(f"biome {biome.id}: joiner_emit_spec must be an object")
         raw_extractors: Iterable[Any] = spec.get("extractors") or []
         if not isinstance(raw_extractors, list):
             raise ExtractorSpecError(
@@ -893,15 +879,11 @@ class JoinerSecretEmitter:
         validated: list[_ExtractorSpec] = []
         for entry in raw_extractors:
             if not isinstance(entry, dict):
-                raise ExtractorSpecError(
-                    f"biome {biome.id}: each extractor must be an object"
-                )
+                raise ExtractorSpecError(f"biome {biome.id}: each extractor must be an object")
             try:
                 ex = _ExtractorSpec.model_validate(entry)
             except Exception as e:
-                raise ExtractorSpecError(
-                    f"biome {biome.id}: invalid extractor: {e}"
-                ) from e
+                raise ExtractorSpecError(f"biome {biome.id}: invalid extractor: {e}") from e
             if ex.source not in VALID_SOURCES:
                 raise ExtractorSpecError(
                     f"biome {biome.id}: extractor {ex.name!r} unsupported source {ex.source!r}"

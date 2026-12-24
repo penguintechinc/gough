@@ -7,25 +7,22 @@ Tests for:
 """
 
 import asyncio
-import json
-import os
 import subprocess
 import sys
-from datetime import datetime
-from unittest.mock import MagicMock, AsyncMock, patch, Mock, call
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-_API_MANAGER_PATH = '/home/penguin/code/gough/services/api-manager'
+_API_MANAGER_PATH = "/home/penguin/code/gough/services/api-manager"
 if _API_MANAGER_PATH not in sys.path:
     sys.path.insert(0, _API_MANAGER_PATH)
 for _mod in list(sys.modules.keys()):
-    if _mod == 'app' or _mod.startswith('app.'):
+    if _mod == "app" or _mod.startswith("app."):
         del sys.modules[_mod]
 
 from app.websocket import (
-    _get_shell_command,
     ShellSessionManager,
+    _get_shell_command,
     init_websocket,
 )
 
@@ -105,9 +102,11 @@ class TestShellSessionManagerStart:
         mock_master_fd = 10
         mock_slave_fd = 11
 
-        with patch("app.websocket.pty.openpty") as mock_openpty, patch(
-            "app.websocket.subprocess.Popen"
-        ) as mock_popen, patch.object(manager, "resize", new_callable=AsyncMock):
+        with (
+            patch("app.websocket.pty.openpty") as mock_openpty,
+            patch("app.websocket.subprocess.Popen") as mock_popen,
+            patch.object(manager, "resize", new_callable=AsyncMock),
+        ):
             mock_openpty.return_value = (mock_master_fd, mock_slave_fd)
             mock_popen.return_value = MagicMock(pid=1234)
 
@@ -127,11 +126,11 @@ class TestShellSessionManagerStart:
         mock_master_fd = 10
         mock_slave_fd = 11
 
-        with patch("app.websocket.pty.openpty") as mock_openpty, patch(
-            "app.websocket.subprocess.Popen"
-        ) as mock_popen, patch.object(
-            manager, "resize", new_callable=AsyncMock
-        ) as mock_resize:
+        with (
+            patch("app.websocket.pty.openpty") as mock_openpty,
+            patch("app.websocket.subprocess.Popen") as mock_popen,
+            patch.object(manager, "resize", new_callable=AsyncMock) as mock_resize,
+        ):
             mock_openpty.return_value = (mock_master_fd, mock_slave_fd)
             mock_popen.return_value = MagicMock(pid=1234)
 
@@ -147,9 +146,11 @@ class TestShellSessionManagerStart:
         mock_master_fd = 10
         mock_slave_fd = 11
 
-        with patch("app.websocket.pty.openpty") as mock_openpty, patch(
-            "app.websocket.subprocess.Popen"
-        ) as mock_popen, patch.object(manager, "resize", new_callable=AsyncMock):
+        with (
+            patch("app.websocket.pty.openpty") as mock_openpty,
+            patch("app.websocket.subprocess.Popen") as mock_popen,
+            patch.object(manager, "resize", new_callable=AsyncMock),
+        ):
             mock_openpty.return_value = (mock_master_fd, mock_slave_fd)
             mock_process = MagicMock(pid=5678)
             mock_popen.return_value = mock_process
@@ -203,8 +204,6 @@ class TestShellSessionManagerResize:
         """Test resize() uses correct struct format."""
         manager = ShellSessionManager("session_test")
         manager.master_fd = 10
-
-        import struct
 
         with patch("fcntl.ioctl") as mock_ioctl:
             await manager.resize(rows=24, cols=80)
@@ -303,6 +302,7 @@ class TestShellSessionManagerCleanup:
     async def test_cleanup_cancels_reader_task(self):
         """Test cleanup() cancels reader task if running."""
         manager = ShellSessionManager("session_test")
+
         # Create a real task that we can cancel
         async def dummy_task():
             await asyncio.sleep(10)
@@ -319,6 +319,7 @@ class TestShellSessionManagerCleanup:
     async def test_cleanup_skips_done_reader_task(self):
         """Test cleanup() skips canceling completed reader task."""
         manager = ShellSessionManager("session_test")
+
         # Create a completed task
         async def completed_task():
             pass
@@ -349,9 +350,7 @@ class TestShellSessionManagerCleanup:
         manager = ShellSessionManager("session_test")
         manager.process = MagicMock()
         manager.process.terminate = MagicMock()
-        manager.process.wait = MagicMock(
-            side_effect=subprocess.TimeoutExpired("cmd", 5)
-        )
+        manager.process.wait = MagicMock(side_effect=subprocess.TimeoutExpired("cmd", 5))
         manager.process.kill = MagicMock()
 
         with patch.object(manager, "reader_task", None):
@@ -365,8 +364,9 @@ class TestShellSessionManagerCleanup:
         manager = ShellSessionManager("session_test")
         manager.master_fd = 10
 
-        with patch("app.websocket.os.close") as mock_close, patch.object(
-            manager, "reader_task", None
+        with (
+            patch("app.websocket.os.close") as mock_close,
+            patch.object(manager, "reader_task", None),
         ):
             await manager.cleanup()
 
@@ -379,8 +379,9 @@ class TestShellSessionManagerCleanup:
         manager = ShellSessionManager("session_test")
         manager.slave_fd = 11
 
-        with patch("app.websocket.os.close") as mock_close, patch.object(
-            manager, "reader_task", None
+        with (
+            patch("app.websocket.os.close") as mock_close,
+            patch.object(manager, "reader_task", None),
         ):
             await manager.cleanup()
 
@@ -393,8 +394,9 @@ class TestShellSessionManagerCleanup:
         manager.master_fd = 10
         manager.slave_fd = 11
 
-        with patch("app.websocket.os.close") as mock_close, patch.object(
-            manager, "reader_task", None
+        with (
+            patch("app.websocket.os.close") as mock_close,
+            patch.object(manager, "reader_task", None),
         ):
             mock_close.side_effect = OSError("Bad file descriptor")
             # Should not raise
@@ -493,13 +495,12 @@ class TestShellSessionManagerIntegration:
         mock_master_fd = 10
         mock_slave_fd = 11
 
-        with patch("app.websocket.pty.openpty") as mock_openpty, patch(
-            "app.websocket.subprocess.Popen"
-        ) as mock_popen, patch.object(
-            manager, "resize", new_callable=AsyncMock
-        ), patch(
-            "app.websocket.os.close"
-        ) as mock_close:
+        with (
+            patch("app.websocket.pty.openpty") as mock_openpty,
+            patch("app.websocket.subprocess.Popen") as mock_popen,
+            patch.object(manager, "resize", new_callable=AsyncMock),
+            patch("app.websocket.os.close") as mock_close,
+        ):
             mock_openpty.return_value = (mock_master_fd, mock_slave_fd)
             mock_process = MagicMock(pid=9999)
             mock_popen.return_value = mock_process

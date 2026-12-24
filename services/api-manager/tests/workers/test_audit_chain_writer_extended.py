@@ -21,19 +21,19 @@ Focuses on edge cases, error handling, and internal methods:
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Iterator, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from penguin_dal import DB
-
 from app.workers.audit_chain_writer import (
     AuditChainWriter,
     OffsiteMirrorConfig,
     OffsiteMirrorError,
 )
+from penguin_dal import DB
 
 # ============================================================================
 # _read_watermark / _persist_watermark
@@ -93,11 +93,7 @@ class TestPersistWatermark:
 
         writer._persist_watermark(uuid.uuid4())
 
-        assert (
-            stub.executed[0][0]
-            .strip()
-            .startswith("INSERT INTO audit_events_mirror_state")
-        )
+        assert stub.executed[0][0].strip().startswith("INSERT INTO audit_events_mirror_state")
 
     def test_persist_watermark_upsert_fails_update_succeeds_with_stub_table(
         self,
@@ -171,7 +167,7 @@ class TestRowToObjectPayload:
     def test_normalize_datetime(self) -> None:
         writer = AuditChainWriter(None, None)
 
-        dt = datetime(2025, 4, 30, 12, 0, 0, tzinfo=timezone.utc)
+        dt = datetime(2025, 4, 30, 12, 0, 0, tzinfo=UTC)
         row = {"ts": dt, "id": uuid.uuid4()}
 
         payload = writer._row_to_object_payload(row)
@@ -266,7 +262,7 @@ class TestShipRow:
 def _sample_ship_row() -> dict[str, Any]:
     return {
         "id": uuid.uuid4(),
-        "ts": datetime.now(timezone.utc),
+        "ts": datetime.now(UTC),
         "cluster_id": "cluster-1",
         "tenant_id": "tenant-1",
         "actor_sub": "user@example.com",
@@ -300,7 +296,7 @@ class TestUpdateLagGauge:
 
     def test_update_lag_no_watermark(self, pg_db: DB) -> None:
         writer = AuditChainWriter(pg_db, None)
-        _insert_raw_event(pg_db, ts=datetime.now(timezone.utc) - timedelta(minutes=5))
+        _insert_raw_event(pg_db, ts=datetime.now(UTC) - timedelta(minutes=5))
 
         with patch("app.workers.audit_chain_writer.MIRROR_LAG_GAUGE") as mock_gauge:
             writer._update_lag_gauge(None)
@@ -310,7 +306,7 @@ class TestUpdateLagGauge:
 
     def test_update_lag_with_watermark(self, pg_db: DB) -> None:
         writer = AuditChainWriter(pg_db, None)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         shipped_id = _insert_raw_event(pg_db, ts=now - timedelta(minutes=10))
         _insert_raw_event(pg_db, ts=now)
 
@@ -323,7 +319,7 @@ class TestUpdateLagGauge:
     def test_update_lag_watermark_row_not_found(self, pg_db: DB) -> None:
         """Watermark id doesn't match any row -- falls back to now()-latest_ts."""
         writer = AuditChainWriter(pg_db, None)
-        _insert_raw_event(pg_db, ts=datetime.now(timezone.utc) - timedelta(minutes=1))
+        _insert_raw_event(pg_db, ts=datetime.now(UTC) - timedelta(minutes=1))
 
         with patch("app.workers.audit_chain_writer.MIRROR_LAG_GAUGE") as mock_gauge:
             writer._update_lag_gauge(uuid.uuid4())
@@ -425,7 +421,9 @@ class TestPublishNatsBreak:
             pass
 
         writer = AuditChainWriter(
-            None, None, nats_publisher=sync_publisher  # type: ignore[arg-type]
+            None,
+            None,
+            nats_publisher=sync_publisher,  # type: ignore[arg-type]
         )
 
         payload = {"cluster_id": "cluster-1", "breaks": 1}
@@ -450,7 +448,9 @@ class TestPublishNatsBreak:
             raise ValueError("publish failed")
 
         writer = AuditChainWriter(
-            None, None, nats_publisher=failing_publisher  # type: ignore[arg-type]
+            None,
+            None,
+            nats_publisher=failing_publisher,  # type: ignore[arg-type]
         )
 
         payload = {"cluster_id": "cluster-1", "breaks": 1}
@@ -523,9 +523,7 @@ class TestAppendEventExceptionLogging:
         writer._writer.append.return_value = MagicMock(id=uuid.uuid4())
 
         with patch("app.workers.audit_chain_writer.logger") as mock_logger:
-            writer.append_event(
-                actor_sub="user123", action="create", resource_kind="node"
-            )
+            writer.append_event(actor_sub="user123", action="create", resource_kind="node")
             assert mock_logger.debug.called
 
         # The advisory lock statement still ran despite the SERIALIZABLE failure.
@@ -539,9 +537,7 @@ class TestAppendEventExceptionLogging:
         writer._writer.append.return_value = MagicMock(id=uuid.uuid4())
 
         with patch("app.workers.audit_chain_writer.logger") as mock_logger:
-            writer.append_event(
-                actor_sub="user123", action="create", resource_kind="node"
-            )
+            writer.append_event(actor_sub="user123", action="create", resource_kind="node")
             calls = [str(c) for c in mock_logger.debug.call_args_list]
             assert any("pg_advisory_xact_lock" in c for c in calls)
 
@@ -560,9 +556,7 @@ class TestAppendEventExceptionLogging:
         assert writer.is_leader() is False
 
         with pytest.raises(Exception):
-            writer.append_event(
-                actor_sub="user123", action="create", resource_kind="node"
-            )
+            writer.append_event(actor_sub="user123", action="create", resource_kind="node")
 
 
 # ============================================================================
@@ -615,7 +609,7 @@ def _insert_raw_event(
     db: DB,
     *,
     actor_sub: str = "user@example.com",
-    ts: Optional[datetime] = None,
+    ts: datetime | None = None,
 ) -> uuid.UUID:
     """Insert a minimal, syntactically-valid ``audit_events`` row (not a
     correctly-chained one -- these tests don't exercise hash verification).
@@ -623,7 +617,7 @@ def _insert_raw_event(
     from app.security.audit_chain import ZERO_HASH, generate_uuidv7
 
     event_id = generate_uuidv7()
-    ts = ts or datetime.now(timezone.utc)
+    ts = ts or datetime.now(UTC)
     db.executesql(
         """
         INSERT INTO audit_events

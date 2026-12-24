@@ -17,17 +17,18 @@ import secrets
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import wraps
-from typing import Any, Callable, Literal, Optional
+from typing import Any, Literal
 
 import jwt
 from quart import Blueprint, Response, current_app, g, jsonify, request
 
-from ..db.run_db import run_db
-from ..middleware import auth_required, admin_required, maintainer_or_admin_required
-from ..models import get_db
 from .. import metrics as _metrics
+from ..db.run_db import run_db
+from ..middleware import admin_required, auth_required, maintainer_or_admin_required
+from ..models import get_db
 from ._dto import serialize_elder_config
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ _DEFAULT_PAGE_SIZE = 500
 _MAX_PAGE_SIZE = 2000
 
 
-def _encode_ipxe_cursor(item_id: int, ts: Optional[datetime]) -> str:
+def _encode_ipxe_cursor(item_id: int, ts: datetime | None) -> str:
     """Encode (id, ts) into a base64 opaque pagination cursor.
 
     Mirrors ``app.api.nodes``'s cursor pattern (gh-22). ``ts`` may be
@@ -57,7 +58,7 @@ def _encode_ipxe_cursor(item_id: int, ts: Optional[datetime]) -> str:
     return base64.urlsafe_b64encode(payload.encode()).decode()
 
 
-def _decode_ipxe_cursor(cursor: str) -> tuple[int, Optional[datetime]]:
+def _decode_ipxe_cursor(cursor: str) -> tuple[int, datetime | None]:
     """Decode an opaque pagination cursor back to (id, ts).
 
     Raises ValueError on bad/tampered input.
@@ -66,17 +67,17 @@ def _decode_ipxe_cursor(cursor: str) -> tuple[int, Optional[datetime]]:
         payload = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
         item_id = int(payload["id"])
         ts_raw = payload.get("ts")
-        ts: Optional[datetime] = None
+        ts: datetime | None = None
         if ts_raw:
             ts = datetime.fromisoformat(ts_raw)
             if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone.utc)
+                ts = ts.replace(tzinfo=UTC)
         return item_id, ts
     except Exception as exc:
         raise ValueError(f"Invalid cursor: {exc}") from exc
 
 
-def _validate_required_fields(data: dict, required: list[str]) -> Optional[tuple]:
+def _validate_required_fields(data: dict, required: list[str]) -> tuple | None:
     """Validate required fields in request data.
 
     Args:
@@ -92,7 +93,7 @@ def _validate_required_fields(data: dict, required: list[str]) -> Optional[tuple
     return None
 
 
-def _get_machine_by_id(machine_id: str) -> Optional[dict]:
+def _get_machine_by_id(machine_id: str) -> dict | None:
     """Get machine by ID or system_id.
 
     Args:
@@ -120,7 +121,7 @@ def _get_machine_by_id(machine_id: str) -> Optional[dict]:
     return None
 
 
-def _get_image_by_id(image_id: int) -> Optional[dict]:
+def _get_image_by_id(image_id: int) -> dict | None:
     """Get boot image by ID.
 
     Args:
@@ -134,7 +135,7 @@ def _get_image_by_id(image_id: int) -> Optional[dict]:
     return image.as_dict() if image else None
 
 
-def _get_boot_config_by_id(config_id: int) -> Optional[dict]:
+def _get_boot_config_by_id(config_id: int) -> dict | None:
     """Get boot configuration by ID.
 
     Args:
@@ -151,9 +152,9 @@ def _get_boot_config_by_id(config_id: int) -> Optional[dict]:
 def _create_deployment_job(
     machine_id: int,
     image_id: int,
-    boot_config_id: Optional[int],
+    boot_config_id: int | None,
     biomes_to_deploy: list[int],
-    user_id: int
+    user_id: int,
 ) -> str:
     """Create a new deployment job.
 
@@ -179,7 +180,7 @@ def _create_deployment_job(
         status="pending",
         progress_percent=0,
         created_by=user_id,
-        started_at=datetime.utcnow()
+        started_at=datetime.utcnow(),
     )
     db.commit()
 
@@ -187,12 +188,12 @@ def _create_deployment_job(
 
 
 def _log_boot_event(
-    machine_id: Optional[int],
+    machine_id: int | None,
     mac_address: str,
     event_type: str,
-    details: Optional[dict] = None,
-    status: Optional[str] = None,
-    ip_address: Optional[str] = None
+    details: dict | None = None,
+    status: str | None = None,
+    ip_address: str | None = None,
 ) -> None:
     """Log a boot/deployment event.
 
@@ -211,7 +212,7 @@ def _log_boot_event(
         ip_address=ip_address,
         event_type=event_type,
         details=details or {},
-        status=status
+        status=status,
     )
     db.commit()
 
@@ -219,6 +220,7 @@ def _log_boot_event(
 # =============================================================================
 # iPXE Configuration Endpoints
 # =============================================================================
+
 
 @ipxe_bp.route("/config", methods=["GET"])
 @auth_required
@@ -301,7 +303,7 @@ async def update_ipxe_config():
         "default_boot_script": data.get("default_boot_script"),
         "chain_url": data.get("chain_url"),
         "is_active": data.get("is_active", True),
-        "updated_at": datetime.utcnow()
+        "updated_at": datetime.utcnow(),
     }
 
     if existing:
@@ -330,6 +332,7 @@ async def update_ipxe_config():
 # =============================================================================
 # Machine Management Endpoints
 # =============================================================================
+
 
 @ipxe_bp.route("/machines", methods=["GET"])
 @auth_required
@@ -372,11 +375,11 @@ async def list_machines():
     # this raised went unnoticed).
     args = request.args
     if args.get("status"):
-        query &= (db.ipxe_machines.status == args["status"])
+        query &= db.ipxe_machines.status == args["status"]
     if args.get("zone"):
-        query &= (db.ipxe_machines.zone == args["zone"])
+        query &= db.ipxe_machines.zone == args["zone"]
     if args.get("pool"):
-        query &= (db.ipxe_machines.pool == args["pool"])
+        query &= db.ipxe_machines.pool == args["pool"]
 
     try:
         page_size = min(int(args.get("page_size", _DEFAULT_PAGE_SIZE)), _MAX_PAGE_SIZE)
@@ -386,8 +389,8 @@ async def list_machines():
         return jsonify({"error": "page_size must be an integer"}), 400
 
     cursor_raw = args.get("cursor")
-    cursor_after_id: Optional[int] = None
-    cursor_after_ts: Optional[datetime] = None
+    cursor_after_id: int | None = None
+    cursor_after_ts: datetime | None = None
     if cursor_raw:
         try:
             cursor_after_id, cursor_after_ts = _decode_ipxe_cursor(cursor_raw)
@@ -395,38 +398,38 @@ async def list_machines():
             return jsonify({"error": "cursor is invalid or tampered"}), 400
 
     def _fetch() -> Any:
-        return db(query).select(
-            orderby=~db.ipxe_machines.last_seen_at, limitby=(0, page_size + 1)
-        )
+        return db(query).select(orderby=~db.ipxe_machines.last_seen_at, limitby=(0, page_size + 1))
 
     machines = await run_db(_fetch)
 
     if cursor_after_id is not None:
-        floor_ts = datetime.min.replace(tzinfo=timezone.utc)
+        floor_ts = datetime.min.replace(tzinfo=UTC)
         cursor_key = (cursor_after_ts or floor_ts, cursor_after_id)
         filtered = []
         for m in machines:
             row_ts = m.last_seen_at
             if row_ts is not None and row_ts.tzinfo is None:
-                row_ts = row_ts.replace(tzinfo=timezone.utc)
+                row_ts = row_ts.replace(tzinfo=UTC)
             # Descending order (~last_seen_at): the next page is strictly
             # "less than" the cursor's position.
             if (row_ts or floor_ts, m.id) < cursor_key:
                 filtered.append(m)
         machines = filtered
 
-    next_cursor: Optional[str] = None
+    next_cursor: str | None = None
     out_machines = list(machines)
     if len(out_machines) > page_size:
         out_machines = out_machines[:page_size]
         last = out_machines[-1]
         next_cursor = _encode_ipxe_cursor(last.id, last.last_seen_at)
 
-    return jsonify({
-        "machines": [m.as_dict() for m in out_machines],
-        "count": len(out_machines),
-        "next_cursor": next_cursor,
-    }), 200
+    return jsonify(
+        {
+            "machines": [m.as_dict() for m in out_machines],
+            "count": len(out_machines),
+            "next_cursor": next_cursor,
+        }
+    ), 200
 
 
 @ipxe_bp.route("/machines/<string:machine_id>", methods=["GET"])
@@ -476,39 +479,44 @@ async def commission_machine(machine_id: str):
 
     # Verify machine is in discoverable state
     if machine["status"] not in ["unknown", "discovered", "failed"]:
-        return jsonify({
-            "error": f"Cannot commission machine in '{machine['status']}' state",
-            "allowed_states": ["unknown", "discovered", "failed"]
-        }), 400
+        return jsonify(
+            {
+                "error": f"Cannot commission machine in '{machine['status']}' state",
+                "allowed_states": ["unknown", "discovered", "failed"],
+            }
+        ), 400
 
     db = get_db()
 
     # Update machine status
     def _update_status() -> None:
         db(db.ipxe_machines.id == machine["id"]).update(
-            status="commissioning",
-            updated_at=datetime.utcnow()
+            status="commissioning", updated_at=datetime.utcnow()
         )
         db.commit()
 
     await run_db(_update_status)
 
     # Log event
-    await run_db(lambda: _log_boot_event(
-        machine_id=machine["id"],
-        mac_address=machine["mac_address"],
-        event_type="boot_start",
-        details={"action": "commission"},
-        status="started"
-    ))
+    await run_db(
+        lambda: _log_boot_event(
+            machine_id=machine["id"],
+            mac_address=machine["mac_address"],
+            event_type="boot_start",
+            details={"action": "commission"},
+            status="started",
+        )
+    )
 
     log.info(f"Machine {machine['system_id']} commissioning started")
 
-    return jsonify({
-        "message": "Commissioning started",
-        "machine_id": machine["system_id"],
-        "status": "commissioning"
-    }), 200
+    return jsonify(
+        {
+            "message": "Commissioning started",
+            "machine_id": machine["system_id"],
+            "status": "commissioning",
+        }
+    ), 200
 
 
 @ipxe_bp.route("/machines/<string:machine_id>/deploy", methods=["POST"])
@@ -539,10 +547,12 @@ async def deploy_machine(machine_id: str):
 
     # Verify machine is ready for deployment
     if machine["status"] not in ["ready", "deployed", "failed"]:
-        return jsonify({
-            "error": f"Cannot deploy machine in '{machine['status']}' state",
-            "allowed_states": ["ready", "deployed", "failed"]
-        }), 400
+        return jsonify(
+            {
+                "error": f"Cannot deploy machine in '{machine['status']}' state",
+                "allowed_states": ["ready", "deployed", "failed"],
+            }
+        ), 400
 
     data = await request.get_json()
 
@@ -559,7 +569,7 @@ async def deploy_machine(machine_id: str):
 
     # Validate image + boot config existence -- both reads feeding
     # validation, one run_db() closure.
-    def _validate_refs() -> Optional[str]:
+    def _validate_refs() -> str | None:
         if not _get_image_by_id(image_id):
             return "image_not_found"
         if boot_config_id and not _get_boot_config_by_id(boot_config_id):
@@ -576,17 +586,20 @@ async def deploy_machine(machine_id: str):
 
     # Get current user from context
     from quart import g
+
     user = getattr(g, "current_user", None)
     user_id = user["id"] if user else None
 
     # Create deployment job
-    job_id = await run_db(lambda: _create_deployment_job(
-        machine_id=machine["id"],
-        image_id=image_id,
-        boot_config_id=boot_config_id,
-        biomes_to_deploy=biomes,
-        user_id=user_id
-    ))
+    job_id = await run_db(
+        lambda: _create_deployment_job(
+            machine_id=machine["id"],
+            image_id=image_id,
+            boot_config_id=boot_config_id,
+            biomes_to_deploy=biomes,
+            user_id=user_id,
+        )
+    )
 
     # Update machine status and biomes
     def _update_status() -> None:
@@ -594,34 +607,33 @@ async def deploy_machine(machine_id: str):
             status="deploying",
             boot_config_id=boot_config_id,
             assigned_biomes=biomes,
-            updated_at=datetime.utcnow()
+            updated_at=datetime.utcnow(),
         )
         db.commit()
 
     await run_db(_update_status)
 
     # Log event
-    await run_db(lambda: _log_boot_event(
-        machine_id=machine["id"],
-        mac_address=machine["mac_address"],
-        event_type="boot_start",
-        details={
-            "action": "deploy",
-            "job_id": job_id,
-            "image_id": image_id,
-            "biomes": biomes
-        },
-        status="started"
-    ))
+    await run_db(
+        lambda: _log_boot_event(
+            machine_id=machine["id"],
+            mac_address=machine["mac_address"],
+            event_type="boot_start",
+            details={"action": "deploy", "job_id": job_id, "image_id": image_id, "biomes": biomes},
+            status="started",
+        )
+    )
 
     log.info(f"Machine {machine['system_id']} deployment started (job: {job_id})")
 
-    return jsonify({
-        "message": "Deployment started",
-        "machine_id": machine["system_id"],
-        "job_id": job_id,
-        "status": "deploying"
-    }), 200
+    return jsonify(
+        {
+            "message": "Deployment started",
+            "machine_id": machine["system_id"],
+            "job_id": job_id,
+            "status": "deploying",
+        }
+    ), 200
 
 
 @ipxe_bp.route("/machines/<string:machine_id>/release", methods=["POST"])
@@ -647,41 +659,40 @@ async def release_machine(machine_id: str):
 
     # Verify machine is deployed
     if machine["status"] not in ["deployed", "failed"]:
-        return jsonify({
-            "error": f"Cannot release machine in '{machine['status']}' state",
-            "allowed_states": ["deployed", "failed"]
-        }), 400
+        return jsonify(
+            {
+                "error": f"Cannot release machine in '{machine['status']}' state",
+                "allowed_states": ["deployed", "failed"],
+            }
+        ), 400
 
     db = get_db()
 
     # Update machine status
     def _update_status() -> None:
         db(db.ipxe_machines.id == machine["id"]).update(
-            status="ready",
-            assigned_biomes=[],
-            deployed_at=None,
-            updated_at=datetime.utcnow()
+            status="ready", assigned_biomes=[], deployed_at=None, updated_at=datetime.utcnow()
         )
         db.commit()
 
     await run_db(_update_status)
 
     # Log event
-    await run_db(lambda: _log_boot_event(
-        machine_id=machine["id"],
-        mac_address=machine["mac_address"],
-        event_type="deployment_complete",
-        details={"action": "release"},
-        status="released"
-    ))
+    await run_db(
+        lambda: _log_boot_event(
+            machine_id=machine["id"],
+            mac_address=machine["mac_address"],
+            event_type="deployment_complete",
+            details={"action": "release"},
+            status="released",
+        )
+    )
 
     log.info(f"Machine {machine['system_id']} released to ready pool")
 
-    return jsonify({
-        "message": "Machine released",
-        "machine_id": machine["system_id"],
-        "status": "ready"
-    }), 200
+    return jsonify(
+        {"message": "Machine released", "machine_id": machine["system_id"], "status": "ready"}
+    ), 200
 
 
 @ipxe_bp.route("/machines/<string:machine_id>/power/<string:action>", methods=["POST"])
@@ -709,40 +720,45 @@ async def power_control(machine_id: str, action: str):
     # Validate action
     valid_actions = ["on", "off", "cycle", "reset"]
     if action not in valid_actions:
-        return jsonify({
-            "error": f"Invalid power action: {action}",
-            "valid_actions": valid_actions
-        }), 400
+        return jsonify(
+            {"error": f"Invalid power action: {action}", "valid_actions": valid_actions}
+        ), 400
 
     # Check if power control is available
     power_type = machine.get("power_type", "manual")
     if power_type == "manual":
-        return jsonify({
-            "error": "Manual power control - no automated power management available",
-            "machine_id": machine["system_id"]
-        }), 400
+        return jsonify(
+            {
+                "error": "Manual power control - no automated power management available",
+                "machine_id": machine["system_id"],
+            }
+        ), 400
 
     # Log the power action
-    await run_db(lambda: _log_boot_event(
-        machine_id=machine["id"],
-        mac_address=machine["mac_address"],
-        event_type="boot_start",
-        details={
-            "action": f"power_{action}",
-            "power_type": power_type,
-            "bmc_address": machine.get("bmc_address")
-        },
-        status="initiated"
-    ))
+    await run_db(
+        lambda: _log_boot_event(
+            machine_id=machine["id"],
+            mac_address=machine["mac_address"],
+            event_type="boot_start",
+            details={
+                "action": f"power_{action}",
+                "power_type": power_type,
+                "bmc_address": machine.get("bmc_address"),
+            },
+            status="initiated",
+        )
+    )
 
     log.info(f"Power {action} initiated for machine {machine['system_id']} via {power_type}")
 
-    return jsonify({
-        "message": f"Power {action} initiated",
-        "machine_id": machine["system_id"],
-        "power_type": power_type,
-        "action": action
-    }), 200
+    return jsonify(
+        {
+            "message": f"Power {action} initiated",
+            "machine_id": machine["system_id"],
+            "power_type": power_type,
+            "action": action,
+        }
+    ), 200
 
 
 @ipxe_bp.route("/machines/<string:machine_id>/biomes", methods=["PUT"])
@@ -784,8 +800,7 @@ async def update_machine_biomes(machine_id: str):
     # Update assigned biomes
     def _update_biomes() -> None:
         db(db.ipxe_machines.id == machine["id"]).update(
-            assigned_biomes=biomes,
-            updated_at=datetime.utcnow()
+            assigned_biomes=biomes, updated_at=datetime.utcnow()
         )
         db.commit()
 
@@ -793,11 +808,9 @@ async def update_machine_biomes(machine_id: str):
 
     log.info(f"Machine {machine['system_id']} biomes updated: {biomes}")
 
-    return jsonify({
-        "message": "Biomes updated",
-        "machine_id": machine["system_id"],
-        "biomes": biomes
-    }), 200
+    return jsonify(
+        {"message": "Biomes updated", "machine_id": machine["system_id"], "biomes": biomes}
+    ), 200
 
 
 @ipxe_bp.route("/machines/<string:machine_id>", methods=["DELETE"])
@@ -823,10 +836,12 @@ async def delete_machine(machine_id: str):
 
     # Prevent deletion of deployed machines
     if machine["status"] == "deployed":
-        return jsonify({
-            "error": "Cannot delete deployed machine - release it first",
-            "machine_id": machine["system_id"]
-        }), 400
+        return jsonify(
+            {
+                "error": "Cannot delete deployed machine - release it first",
+                "machine_id": machine["system_id"],
+            }
+        ), 400
 
     db = get_db()
 
@@ -839,15 +854,13 @@ async def delete_machine(machine_id: str):
 
     log.info(f"Machine {machine['system_id']} deleted from inventory")
 
-    return jsonify({
-        "message": "Machine deleted",
-        "machine_id": machine["system_id"]
-    }), 200
+    return jsonify({"message": "Machine deleted", "machine_id": machine["system_id"]}), 200
 
 
 # =============================================================================
 # Boot Images Endpoints
 # =============================================================================
+
 
 @ipxe_bp.route("/images", methods=["GET"])
 @auth_required
@@ -883,9 +896,9 @@ async def list_images():
     # this raised went unnoticed).
     args = request.args
     if args.get("architecture"):
-        query &= (db.ipxe_images.architecture == args["architecture"])
+        query &= db.ipxe_images.architecture == args["architecture"]
     if args.get("os_version"):
-        query &= (db.ipxe_images.os_version == args["os_version"])
+        query &= db.ipxe_images.os_version == args["os_version"]
 
     try:
         page_size = min(int(args.get("page_size", _DEFAULT_PAGE_SIZE)), _MAX_PAGE_SIZE)
@@ -895,8 +908,8 @@ async def list_images():
         return jsonify({"error": "page_size must be an integer"}), 400
 
     cursor_raw = args.get("cursor")
-    cursor_after_id: Optional[int] = None
-    cursor_after_ts: Optional[datetime] = None
+    cursor_after_id: int | None = None
+    cursor_after_ts: datetime | None = None
     if cursor_raw:
         try:
             cursor_after_id, cursor_after_ts = _decode_ipxe_cursor(cursor_raw)
@@ -904,38 +917,38 @@ async def list_images():
             return jsonify({"error": "cursor is invalid or tampered"}), 400
 
     def _fetch() -> Any:
-        return db(query).select(
-            orderby=~db.ipxe_images.created_at, limitby=(0, page_size + 1)
-        )
+        return db(query).select(orderby=~db.ipxe_images.created_at, limitby=(0, page_size + 1))
 
     images = await run_db(_fetch)
 
     if cursor_after_id is not None:
-        floor_ts = datetime.min.replace(tzinfo=timezone.utc)
+        floor_ts = datetime.min.replace(tzinfo=UTC)
         cursor_key = (cursor_after_ts or floor_ts, cursor_after_id)
         filtered = []
         for img in images:
             row_ts = img.created_at
             if row_ts is not None and row_ts.tzinfo is None:
-                row_ts = row_ts.replace(tzinfo=timezone.utc)
+                row_ts = row_ts.replace(tzinfo=UTC)
             # Descending order (~created_at): the next page is strictly
             # "less than" the cursor's position.
             if (row_ts or floor_ts, img.id) < cursor_key:
                 filtered.append(img)
         images = filtered
 
-    next_cursor: Optional[str] = None
+    next_cursor: str | None = None
     out_images = list(images)
     if len(out_images) > page_size:
         out_images = out_images[:page_size]
         last = out_images[-1]
         next_cursor = _encode_ipxe_cursor(last.id, last.created_at)
 
-    return jsonify({
-        "images": [img.as_dict() for img in out_images],
-        "count": len(out_images),
-        "next_cursor": next_cursor,
-    }), 200
+    return jsonify(
+        {
+            "images": [img.as_dict() for img in out_images],
+            "count": len(out_images),
+            "next_cursor": next_cursor,
+        }
+    ), 200
 
 
 @ipxe_bp.route("/images", methods=["POST"])
@@ -970,8 +983,7 @@ async def create_image():
         return jsonify({"error": "Request body required"}), 400
 
     validation_error = _validate_required_fields(
-        data,
-        ["name", "display_name", "os_version", "architecture", "kernel_path", "initrd_path"]
+        data, ["name", "display_name", "os_version", "architecture", "kernel_path", "initrd_path"]
     )
     if validation_error:
         return validation_error
@@ -1004,7 +1016,7 @@ async def create_image():
             is_default=data.get("is_default", False),
             is_active=data.get("is_active", True),
             checksum=data.get("checksum"),
-            size_bytes=data.get("size_bytes", 0)
+            size_bytes=data.get("size_bytes", 0),
         )
         db.commit()
         return db(db.ipxe_images.id == image_id).select().first()
@@ -1081,9 +1093,18 @@ async def update_image(image_id: int):
     update_fields = {"updated_at": datetime.utcnow()}
 
     allowed_updates = [
-        "display_name", "os_version", "kernel_path", "initrd_path",
-        "squashfs_path", "kernel_params", "image_type", "minio_bucket",
-        "is_default", "is_active", "checksum", "size_bytes"
+        "display_name",
+        "os_version",
+        "kernel_path",
+        "initrd_path",
+        "squashfs_path",
+        "kernel_params",
+        "image_type",
+        "minio_bucket",
+        "is_default",
+        "is_active",
+        "checksum",
+        "size_bytes",
     ]
 
     for field in allowed_updates:
@@ -1132,20 +1153,27 @@ async def delete_image(image_id: int):
     def _check_in_use() -> bool:
         machines_using = db(db.ipxe_machines.status == "deploying").select()
         for machine in machines_using:
-            job = db(
-                (db.deployment_jobs.machine_id == machine.id) &
-                (db.deployment_jobs.image_id == image_id) &
-                (db.deployment_jobs.status.belongs(["pending", "power_on", "pxe_boot", "os_install"]))
-            ).select().first()
+            job = (
+                db(
+                    (db.deployment_jobs.machine_id == machine.id)
+                    & (db.deployment_jobs.image_id == image_id)
+                    & (
+                        db.deployment_jobs.status.belongs(
+                            ["pending", "power_on", "pxe_boot", "os_install"]
+                        )
+                    )
+                )
+                .select()
+                .first()
+            )
             if job:
                 return True
         return False
 
     if await run_db(_check_in_use):
-        return jsonify({
-            "error": "Image is in use by active deployments",
-            "image_id": image_id
-        }), 400
+        return jsonify(
+            {"error": "Image is in use by active deployments", "image_id": image_id}
+        ), 400
 
     # Delete image
     def _delete_image() -> None:
@@ -1156,15 +1184,13 @@ async def delete_image(image_id: int):
 
     log.info(f"Boot image deleted: {image['name']}")
 
-    return jsonify({
-        "message": "Boot image deleted",
-        "image_id": image_id
-    }), 200
+    return jsonify({"message": "Boot image deleted", "image_id": image_id}), 200
 
 
 # =============================================================================
 # Boot Configurations Endpoints
 # =============================================================================
+
 
 @ipxe_bp.route("/boot-configs", methods=["GET"])
 @auth_required
@@ -1183,10 +1209,7 @@ async def list_boot_configs():
 
     configs = await run_db(_fetch)
 
-    return jsonify({
-        "boot_configs": [cfg.as_dict() for cfg in configs],
-        "count": len(configs)
-    }), 200
+    return jsonify({"boot_configs": [cfg.as_dict() for cfg in configs], "count": len(configs)}), 200
 
 
 @ipxe_bp.route("/boot-configs", methods=["POST"])
@@ -1242,7 +1265,7 @@ async def create_boot_config():
             timeout_seconds=data.get("timeout_seconds", 30),
             default_image_id=data.get("default_image_id"),
             assigned_biome_group_id=data.get("assigned_biome_group_id"),
-            is_default=data.get("is_default", False)
+            is_default=data.get("is_default", False),
         )
         db.commit()
         return db(db.ipxe_boot_configs.id == config_id).select().first()
@@ -1318,8 +1341,14 @@ async def update_boot_config(config_id: int):
     update_fields = {"updated_at": datetime.utcnow()}
 
     allowed_updates = [
-        "description", "ipxe_script", "kernel_params", "boot_order",
-        "timeout_seconds", "default_image_id", "assigned_biome_group_id", "is_default"
+        "description",
+        "ipxe_script",
+        "kernel_params",
+        "boot_order",
+        "timeout_seconds",
+        "default_image_id",
+        "assigned_biome_group_id",
+        "is_default",
     ]
 
     for field in allowed_updates:
@@ -1369,10 +1398,9 @@ async def delete_boot_config(config_id: int):
 
     machines_using = await run_db(_count_in_use)
     if machines_using > 0:
-        return jsonify({
-            "error": f"Boot config is in use by {machines_using} machines",
-            "config_id": config_id
-        }), 400
+        return jsonify(
+            {"error": f"Boot config is in use by {machines_using} machines", "config_id": config_id}
+        ), 400
 
     # Delete boot config
     def _delete_config() -> None:
@@ -1383,10 +1411,7 @@ async def delete_boot_config(config_id: int):
 
     log.info(f"Boot config deleted: {config['name']}")
 
-    return jsonify({
-        "message": "Boot config deleted",
-        "config_id": config_id
-    }), 200
+    return jsonify({"message": "Boot config deleted", "config_id": config_id}), 200
 
 
 @ipxe_bp.route("/boot-configs/<int:config_id>/preview", methods=["GET"])
@@ -1401,6 +1426,7 @@ async def preview_boot_config(config_id: int):
         200: Rendered iPXE script
         404: Config not found
     """
+
     # Regression: gh-22. Config fetch + default-image fetch is a sequence
     # of reads feeding the response -- one run_db() closure.
     def _fetch_config_and_image() -> tuple[Any, Any]:
@@ -1425,32 +1451,37 @@ async def preview_boot_config(config_id: int):
         script_lines.append(config["ipxe_script"])
     elif image:
         # Generate default script from image
-        script_lines.extend([
-            f"# Boot configuration: {config['name']}",
-            f"# Image: {image['display_name']} ({image['os_name']} {image['os_version']})",
-            "",
-            f"set timeout {config.get('timeout_seconds', 30)}",
-            "",
-            f"kernel {image['kernel_path']} {image.get('kernel_params', '')} {config.get('kernel_params', '')}",
-            f"initrd {image['initrd_path']}",
-            "boot"
-        ])
+        script_lines.extend(
+            [
+                f"# Boot configuration: {config['name']}",
+                f"# Image: {image['display_name']} ({image['os_name']} {image['os_version']})",
+                "",
+                f"set timeout {config.get('timeout_seconds', 30)}",
+                "",
+                f"kernel {image['kernel_path']} {image.get('kernel_params', '')} {config.get('kernel_params', '')}",
+                f"initrd {image['initrd_path']}",
+                "boot",
+            ]
+        )
     else:
         script_lines.append("# No custom script or default image configured")
 
     preview_script = "\n".join(script_lines)
 
-    return jsonify({
-        "config_id": config_id,
-        "config_name": config["name"],
-        "preview": preview_script,
-        "image": image["name"] if image else None
-    }), 200
+    return jsonify(
+        {
+            "config_id": config_id,
+            "config_name": config["name"],
+            "preview": preview_script,
+            "image": image["name"] if image else None,
+        }
+    ), 200
 
 
 # =============================================================================
 # Elder Integration Endpoints
 # =============================================================================
+
 
 @ipxe_bp.route("/machines/<string:machine_id>/sync-elder", methods=["POST"])
 @maintainer_or_admin_required
@@ -1486,10 +1517,12 @@ async def sync_machine_to_elder(machine_id: str):
         elder_client = await get_elder_client(db)
 
         if not elder_client:
-            return jsonify({
-                "error": "Elder service not configured",
-                "message": "Elder integration is not configured"
-            }), 503
+            return jsonify(
+                {
+                    "error": "Elder service not configured",
+                    "message": "Elder integration is not configured",
+                }
+            ), 503
 
         # Sync machine
         async with elder_client:
@@ -1498,8 +1531,7 @@ async def sync_machine_to_elder(machine_id: str):
         # Update last sync timestamp
         def _update_sync_timestamp() -> None:
             db(db.ipxe_machines.id == machine["id"]).update(
-                elder_synced_at=datetime.utcnow(),
-                updated_at=datetime.utcnow()
+                elder_synced_at=datetime.utcnow(), updated_at=datetime.utcnow()
             )
             db.commit()
 
@@ -1507,18 +1539,17 @@ async def sync_machine_to_elder(machine_id: str):
 
         log.info(f"Machine synced to Elder: {machine['system_id']}")
 
-        return jsonify({
-            "message": "Machine synced to Elder",
-            "machine_id": machine["system_id"],
-            "elder_status": result
-        }), 200
+        return jsonify(
+            {
+                "message": "Machine synced to Elder",
+                "machine_id": machine["system_id"],
+                "elder_status": result,
+            }
+        ), 200
 
     except Exception as e:
         log.error(f"Machine sync to Elder failed: {str(e)}")
-        return jsonify({
-            "error": "Elder sync failed",
-            "details": str(e)
-        }), 400
+        return jsonify({"error": "Elder sync failed", "details": str(e)}), 400
 
 
 @ipxe_bp.route("/elder/status", methods=["GET"])
@@ -1530,7 +1561,7 @@ async def get_elder_status():
         200: Elder status information
         503: Elder service unavailable or not configured
     """
-    from ..integrations import get_elder_client, ElderConnectionError
+    from ..integrations import ElderConnectionError, get_elder_client
 
     db = get_db()
 
@@ -1539,37 +1570,30 @@ async def get_elder_status():
         elder_client = await get_elder_client(db)
 
         if not elder_client:
-            return jsonify({
-                "configured": False,
-                "message": "Elder service not configured"
-            }), 503
+            return jsonify({"configured": False, "message": "Elder service not configured"}), 503
 
         # Check health
         async with elder_client:
             is_healthy = await elder_client.health_check()
 
-        return jsonify({
-            "configured": True,
-            "healthy": is_healthy,
-            "url": elder_client.elder_url,
-            "status": "healthy" if is_healthy else "unhealthy"
-        }), 200
+        return jsonify(
+            {
+                "configured": True,
+                "healthy": is_healthy,
+                "url": elder_client.elder_url,
+                "status": "healthy" if is_healthy else "unhealthy",
+            }
+        ), 200
 
     except ElderConnectionError as e:
         log.warning(f"Elder health check failed: {str(e)}")
-        return jsonify({
-            "configured": True,
-            "healthy": False,
-            "error": str(e),
-            "status": "unreachable"
-        }), 503
+        return jsonify(
+            {"configured": True, "healthy": False, "error": str(e), "status": "unreachable"}
+        ), 503
 
     except Exception as e:
         log.error(f"Elder status check failed: {str(e)}")
-        return jsonify({
-            "error": "Status check failed",
-            "details": str(e)
-        }), 400
+        return jsonify({"error": "Status check failed", "details": str(e)}), 400
 
 
 # =============================================================================
@@ -1593,6 +1617,7 @@ _BOOTSTRAP_NONCE_REDIS_PREFIX = "bootstrap:nonce:"
 # -----------------------------------------------------------------------------
 # In-memory IP-based rate limiter (no external dep). Thread-safe.
 # -----------------------------------------------------------------------------
+
 
 class _RateLimiter:
     """Thread-safe sliding-window per-key rate limiter (in-memory).
@@ -1643,6 +1668,7 @@ def _client_source_ip() -> str:
 
 def _rate_limit_ipxe_script(f: Callable) -> Callable:
     """Decorator: 100 req/min/IP rate limit for anonymous iPXE script endpoints."""
+
     @wraps(f)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         ip = _client_source_ip()
@@ -1650,12 +1676,14 @@ def _rate_limit_ipxe_script(f: Callable) -> Callable:
             log.warning(f"iPXE script rate limit exceeded for source_ip={ip}")
             return jsonify({"error": "Rate limit exceeded"}), 429
         return await f(*args, **kwargs)
+
     return wrapper
 
 
 # -----------------------------------------------------------------------------
 # Node lookup by MAC
 # -----------------------------------------------------------------------------
+
 
 def _normalize_mac(mac: str) -> str:
     """Normalize MAC to lowercase colon-separated form (aa:bb:cc:dd:ee:ff).
@@ -1666,14 +1694,16 @@ def _normalize_mac(mac: str) -> str:
         return ""
     cleaned = mac.strip().lower().replace("-", ":").replace(".", "")
     if ":" not in cleaned and len(cleaned) == 12:
-        cleaned = ":".join(cleaned[i:i + 2] for i in range(0, 12, 2))
+        cleaned = ":".join(cleaned[i : i + 2] for i in range(0, 12, 2))
     parts = cleaned.split(":")
-    if len(parts) != 6 or not all(len(p) == 2 and all(c in "0123456789abcdef" for c in p) for p in parts):
+    if len(parts) != 6 or not all(
+        len(p) == 2 and all(c in "0123456789abcdef" for c in p) for p in parts
+    ):
         return ""
     return cleaned
 
 
-def _find_node_or_machine_by_mac(mac: str) -> Optional[dict]:
+def _find_node_or_machine_by_mac(mac: str) -> dict | None:
     """Resolve a MAC against either nodes.primary_nic_mac or ipxe_machines.mac_address.
 
     Returns a dict with at least: id, mac, dmi_uuid (or None), source.
@@ -1718,6 +1748,7 @@ def _find_node_or_machine_by_mac(mac: str) -> Optional[dict]:
 # Nonce registration (Redis preferred, DB fallback)
 # -----------------------------------------------------------------------------
 
+
 def _register_bootstrap_nonce(nonce: str, mac: str, phase: str, ttl_seconds: int) -> None:
     """Register a freshly-minted bootstrap nonce so it can be one-time-validated.
 
@@ -1739,10 +1770,9 @@ def _register_bootstrap_nonce(nonce: str, mac: str, phase: str, ttl_seconds: int
     db = get_db()
     if "bootstrap_nonces" not in db.tables:
         raise RuntimeError(
-            "No nonce store available: Redis client missing and "
-            "bootstrap_nonces table not present"
+            "No nonce store available: Redis client missing and bootstrap_nonces table not present"
         )
-    now_ts = datetime.now(timezone.utc).timestamp()
+    now_ts = datetime.now(UTC).timestamp()
     expires_at = now_ts + ttl_seconds
     if ttl_seconds <= 0:
         _metrics.bootstrap_window_expired.inc()
@@ -1752,8 +1782,8 @@ def _register_bootstrap_nonce(nonce: str, mac: str, phase: str, ttl_seconds: int
         mac=mac,
         phase=phase,
         used=False,
-        issued_at=datetime.now(timezone.utc),
-        expires_at=datetime.fromtimestamp(expires_at, tz=timezone.utc),
+        issued_at=datetime.now(UTC),
+        expires_at=datetime.fromtimestamp(expires_at, tz=UTC),
     )
     db.commit()
 
@@ -1762,11 +1792,12 @@ def _register_bootstrap_nonce(nonce: str, mac: str, phase: str, ttl_seconds: int
 # JWT minting
 # -----------------------------------------------------------------------------
 
+
 def _mint_bootstrap_jwt(
     mac: str,
     *,
     phase: Literal["helper", "deploy"],
-    dmi_uuid_hint: Optional[str] = None,
+    dmi_uuid_hint: str | None = None,
     ttl_seconds: int = _BOOTSTRAP_JWT_TTL_SECONDS,
 ) -> tuple[str, str]:
     """Mint a one-time bootstrap JWT bound to (mac, nonce).
@@ -1780,7 +1811,7 @@ def _mint_bootstrap_jwt(
     returns so a replay of the same nonce will be rejected on validation.
     """
     nonce = secrets.token_urlsafe(24)
-    now = int(datetime.now(timezone.utc).timestamp())
+    now = int(datetime.now(UTC).timestamp())
     payload: dict[str, Any] = {
         "mac": mac,
         "dmi_uuid_hint": dmi_uuid_hint,
@@ -1791,7 +1822,7 @@ def _mint_bootstrap_jwt(
     }
 
     vault_client = getattr(current_app, "vault_client", None)
-    token: Optional[str] = None
+    token: str | None = None
     if vault_client is not None:
         try:
             # Build a JWS by signing the canonical header.payload via Vault transit.
@@ -1799,13 +1830,18 @@ def _mint_bootstrap_jwt(
             # call Vault transit_verify_signature to validate.
             import base64
             import json as _json
+
             header = {"alg": "vault-transit", "typ": "JWT", "kid": _BOOTSTRAP_VAULT_KEY}
-            h_b64 = base64.urlsafe_b64encode(
-                _json.dumps(header, separators=(",", ":")).encode()
-            ).rstrip(b"=").decode()
-            p_b64 = base64.urlsafe_b64encode(
-                _json.dumps(payload, separators=(",", ":")).encode()
-            ).rstrip(b"=").decode()
+            h_b64 = (
+                base64.urlsafe_b64encode(_json.dumps(header, separators=(",", ":")).encode())
+                .rstrip(b"=")
+                .decode()
+            )
+            p_b64 = (
+                base64.urlsafe_b64encode(_json.dumps(payload, separators=(",", ":")).encode())
+                .rstrip(b"=")
+                .decode()
+            )
             signing_input = f"{h_b64}.{p_b64}".encode()
             signature = vault_client.transit_sign(_BOOTSTRAP_VAULT_KEY, signing_input)
             sig_b64 = base64.urlsafe_b64encode(signature.encode()).rstrip(b"=").decode()
@@ -1837,6 +1873,7 @@ def _mint_bootstrap_jwt(
 # -----------------------------------------------------------------------------
 # Script renderers
 # -----------------------------------------------------------------------------
+
 
 def _render_helper_ipxe_script(
     mac: str,
@@ -1944,6 +1981,7 @@ def _render_deploy_ipxe_script(mac: str, jwt_token: str, primary_url: str) -> st
 # Anonymous (MAC+nonce) script endpoints
 # -----------------------------------------------------------------------------
 
+
 def _detect_firmware_from_query() -> Literal["bios", "uefi"]:
     """Best-effort firmware detection.
 
@@ -1995,15 +2033,15 @@ async def get_helper_ipxe_script(mac: str):
     firmware = _detect_firmware_from_query()
     primary_url = _primary_base_url()
 
-    token, nonce = await run_db(lambda: _mint_bootstrap_jwt(
-        normalized,
-        phase="helper",
-        dmi_uuid_hint=record.get("dmi_uuid"),
-    ))
-
-    script = _render_helper_ipxe_script(
-        normalized, token, primary_url, firmware=firmware
+    token, nonce = await run_db(
+        lambda: _mint_bootstrap_jwt(
+            normalized,
+            phase="helper",
+            dmi_uuid_hint=record.get("dmi_uuid"),
+        )
     )
+
+    script = _render_helper_ipxe_script(normalized, token, primary_url, firmware=firmware)
 
     log.info(
         f"iPXE helper script issued mac={normalized} firmware={firmware} "
@@ -2038,17 +2076,18 @@ async def get_deploy_ipxe_script(mac: str):
         return jsonify({"error": f"MAC not found: {normalized}"}), 404
 
     primary_url = _primary_base_url()
-    token, nonce = await run_db(lambda: _mint_bootstrap_jwt(
-        normalized,
-        phase="deploy",
-        dmi_uuid_hint=record.get("dmi_uuid"),
-    ))
+    token, nonce = await run_db(
+        lambda: _mint_bootstrap_jwt(
+            normalized,
+            phase="deploy",
+            dmi_uuid_hint=record.get("dmi_uuid"),
+        )
+    )
 
     script = _render_deploy_ipxe_script(normalized, token, primary_url)
 
     log.info(
-        f"iPXE deploy script issued mac={normalized} "
-        f"nonce={nonce[:8]}... source={record['source']}"
+        f"iPXE deploy script issued mac={normalized} nonce={nonce[:8]}... source={record['source']}"
     )
 
     return Response(script, status=200, content_type="text/plain; charset=utf-8")
@@ -2057,6 +2096,7 @@ async def get_deploy_ipxe_script(mac: str):
 # -----------------------------------------------------------------------------
 # Authenticated control endpoints (gough.nodes.provision)
 # -----------------------------------------------------------------------------
+
 
 def _scope_required(*required_scopes: str) -> Callable:
     """Decorator enforcing OIDC scope membership on the request principal.
@@ -2074,16 +2114,19 @@ def _scope_required(*required_scopes: str) -> Callable:
             if principal is not None:
                 granted = getattr(principal, "scopes", frozenset())
                 if not required.issubset(granted):
-                    return jsonify({
-                        "error": "Insufficient scope",
-                        "required": sorted(required),
-                    }), 403
+                    return jsonify(
+                        {
+                            "error": "Insufficient scope",
+                            "required": sorted(required),
+                        }
+                    ), 403
                 return await f(*args, **kwargs)
 
             # Authorization is scope-only: read scopes from the validated JWT.
             user = getattr(g, "current_user", None)
             if user is not None:
                 from ..security.scope_enforcement import extract_scopes_from_jwt
+
                 granted = extract_scopes_from_jwt(user.get("_jwt_payload") or {})
                 if required.issubset(granted):
                     return await f(*args, **kwargs)
@@ -2143,22 +2186,25 @@ async def bind_mac():
             return jsonify({"error": f"Node not found: {requested_node_id}"}), 404
 
         if node:
+
             def _update_node() -> None:
                 db(db.nodes.id == node.id).update(
                     primary_nic_mac=normalized,
                     dmi_uuid=dmi_uuid,
-                    updated_at=datetime.now(timezone.utc),
+                    updated_at=datetime.now(UTC),
                 )
                 db.commit()
 
             await run_db(_update_node)
             log.info(f"MAC bound to existing node id={node.id} mac={normalized} dmi={dmi_uuid}")
-            return jsonify({
-                "node_id": node.id,
-                "mac": normalized,
-                "dmi_uuid": dmi_uuid,
-                "status": "updated",
-            }), 200
+            return jsonify(
+                {
+                    "node_id": node.id,
+                    "mac": normalized,
+                    "dmi_uuid": dmi_uuid,
+                    "status": "updated",
+                }
+            ), 200
 
         # Create a new node row in 'new' state for the binding.
         def _create_node() -> Any:
@@ -2174,12 +2220,14 @@ async def bind_mac():
 
         new_id = await run_db(_create_node)
         log.info(f"MAC bound; new node id={new_id} mac={normalized} dmi={dmi_uuid}")
-        return jsonify({
-            "node_id": new_id,
-            "mac": normalized,
-            "dmi_uuid": dmi_uuid,
-            "status": "created",
-        }), 201
+        return jsonify(
+            {
+                "node_id": new_id,
+                "mac": normalized,
+                "dmi_uuid": dmi_uuid,
+                "status": "created",
+            }
+        ), 201
 
     return jsonify({"error": "nodes table not available"}), 500
 
@@ -2221,21 +2269,25 @@ async def mint_bootstrap_token():
     if not record:
         return jsonify({"error": f"MAC not found: {normalized}"}), 404
 
-    token, nonce = await run_db(lambda: _mint_bootstrap_jwt(
-        normalized,
-        phase=phase,
-        dmi_uuid_hint=record.get("dmi_uuid"),
-    ))
+    token, nonce = await run_db(
+        lambda: _mint_bootstrap_jwt(
+            normalized,
+            phase=phase,
+            dmi_uuid_hint=record.get("dmi_uuid"),
+        )
+    )
 
     log.info(f"Operator minted bootstrap token mac={normalized} phase={phase}")
 
-    return jsonify({
-        "mac": normalized,
-        "phase": phase,
-        "token": token,
-        "nonce": nonce,
-        "ttl_seconds": _BOOTSTRAP_JWT_TTL_SECONDS,
-    }), 200
+    return jsonify(
+        {
+            "mac": normalized,
+            "phase": phase,
+            "token": token,
+            "nonce": nonce,
+            "ttl_seconds": _BOOTSTRAP_JWT_TTL_SECONDS,
+        }
+    ), 200
 
 
 @ipxe_bp.route("/elder/config", methods=["PUT"])
@@ -2261,10 +2313,7 @@ async def update_elder_config():
     if not data:
         return jsonify({"error": "Request body required"}), 400
 
-    validation_error = _validate_required_fields(
-        data,
-        ["elder_url", "api_key"]
-    )
+    validation_error = _validate_required_fields(data, ["elder_url", "api_key"])
     if validation_error:
         return validation_error
 
@@ -2273,10 +2322,12 @@ async def update_elder_config():
     # Create elder_config table if it doesn't exist
     if "elder_config" not in db.tables:
         log.error("elder_config table does not exist")
-        return jsonify({
-            "error": "Elder configuration table not available",
-            "message": "Database schema may not be properly initialized"
-        }), 400
+        return jsonify(
+            {
+                "error": "Elder configuration table not available",
+                "message": "Database schema may not be properly initialized",
+            }
+        ), 400
 
     # Get or create default configuration
     def _fetch_existing() -> Any:
@@ -2290,7 +2341,7 @@ async def update_elder_config():
         "timeout": data.get("timeout", 10),
         "max_retries": data.get("max_retries", 3),
         "is_active": data.get("is_active", True),
-        "updated_at": datetime.utcnow()
+        "updated_at": datetime.utcnow(),
     }
 
     if existing:
@@ -2309,10 +2360,12 @@ async def update_elder_config():
         # ``api_key`` straight back via ``.as_dict()``, the same raw-row-echo
         # shape as the fixed clouds.py provider leak. See
         # ``app.api._dto.ELDER_CONFIG_PUBLIC_FIELDS``.
-        return jsonify({
-            "message": "Configuration updated",
-            "config": serialize_elder_config(updated),
-        }), 200
+        return jsonify(
+            {
+                "message": "Configuration updated",
+                "config": serialize_elder_config(updated),
+            }
+        ), 200
 
     else:
         # Create new configuration. Regression: gh-22. insert + commit +
@@ -2329,7 +2382,9 @@ async def update_elder_config():
 
         # Explicit allow-list projection -- never the raw row. See the
         # matching comment in the update branch above.
-        return jsonify({
-            "message": "Configuration created",
-            "config": serialize_elder_config(created),
-        }), 201
+        return jsonify(
+            {
+                "message": "Configuration created",
+                "config": serialize_elder_config(created),
+            }
+        ), 201

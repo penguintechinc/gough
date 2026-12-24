@@ -23,7 +23,7 @@ fixture.
 from __future__ import annotations
 
 import importlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -141,9 +141,7 @@ def _seed_image(
 
 
 class TestListMachinesFilters:
-    async def test_filters_by_status(
-        self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_filters_by_status(self, pg_db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         _seed_machine(pg_db, system_id="m-ready", mac_address="aa:bb:cc:dd:ee:01", status="ready")
         _seed_machine(pg_db, system_id="m-failed", mac_address="aa:bb:cc:dd:ee:02", status="failed")
 
@@ -159,12 +157,18 @@ class TestListMachinesFilters:
         self, pg_db: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _seed_machine(
-            pg_db, system_id="m-a", mac_address="aa:bb:cc:dd:ee:03",
-            zone="dal2", pool="default",
+            pg_db,
+            system_id="m-a",
+            mac_address="aa:bb:cc:dd:ee:03",
+            zone="dal2",
+            pool="default",
         )
         _seed_machine(
-            pg_db, system_id="m-b", mac_address="aa:bb:cc:dd:ee:04",
-            zone="dal3", pool="default",
+            pg_db,
+            system_id="m-b",
+            mac_address="aa:bb:cc:dd:ee:04",
+            zone="dal3",
+            pool="default",
         )
 
         app = _build_app(monkeypatch=monkeypatch, dal_db=pg_db)
@@ -208,7 +212,7 @@ class TestListMachinesPagination:
         plus a usable ``next_cursor`` (previously this endpoint had no
         pagination at all and always returned every row).
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i in range(5):
             _seed_machine(
                 pg_db,

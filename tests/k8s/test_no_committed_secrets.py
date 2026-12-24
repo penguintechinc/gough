@@ -86,9 +86,7 @@ def _kustomization_problems(doc: dict[str, Any], where: str) -> list[str]:
             for lit in gen.get("literals") or []:
                 key = str(lit).split("=", 1)[0]
                 if SECRETISH_KEY.search(key):
-                    problems.append(
-                        f"{where}: {gen_field} literal key '{key}' looks secret"
-                    )
+                    problems.append(f"{where}: {gen_field} literal key '{key}' looks secret")
     return problems
 
 
@@ -109,9 +107,7 @@ def _values_problems(doc: Any, where: str) -> list[str]:
     problems = []
     for path, key, value in _walk(doc):
         if key in SECRET_DATA_KEYS and value:
-            problems.append(
-                f"{where}: {path} holds literal secret data ({len(value)} keys)"
-            )
+            problems.append(f"{where}: {path} holds literal secret data ({len(value)} keys)")
         if path.endswith("keystoreSecret.data") and value:
             problems.append(f"{where}: {path} holds literal key material")
         if isinstance(value, str) and KNOWN_DEFAULT.search(value):
@@ -125,9 +121,7 @@ def _values_problems(doc: Any, where: str) -> list[str]:
                     and SECRETISH_KEY.search(str(item["name"]))
                     and not str(item["name"]).endswith(("_PATH", "_FILE"))
                 ):
-                    problems.append(
-                        f"{where}: {path} env '{item['name']}' has a literal value"
-                    )
+                    problems.append(f"{where}: {path} env '{item['name']}' has a literal value")
     return problems
 
 
@@ -149,9 +143,7 @@ def scan_static() -> tuple[int, list[str]]:
         docs = _load_docs(f.read_text())
         for doc in docs:
             problems += _secret_doc_problems(doc, where)
-            if f.name in {"kustomization.yaml", "kustomization.yml"} and isinstance(
-                doc, dict
-            ):
+            if f.name in {"kustomization.yaml", "kustomization.yml"} and isinstance(doc, dict):
                 problems += _kustomization_problems(doc, where)
             if f.name.startswith("values"):
                 problems += _values_problems(doc, where)

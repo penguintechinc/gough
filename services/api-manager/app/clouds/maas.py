@@ -131,10 +131,12 @@ class MaaSCloud(BaseCloud):
 
         # Session for connection pooling
         self._session = requests.Session()
-        self._session.headers.update({
-            "Accept": "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
-        })
+        self._session.headers.update(
+            {
+                "Accept": "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+            }
+        )
 
         # Request timeout in seconds
         self.timeout = config.get("timeout", 30)
@@ -219,18 +221,14 @@ class MaaSCloud(BaseCloud):
             if response.status_code == 401:
                 raise CloudAuthError("MaaS authentication failed: invalid credentials")
             elif response.status_code == 403:
-                raise CloudAuthError(
-                    f"MaaS authorization denied: {response.text}"
-                )
+                raise CloudAuthError(f"MaaS authorization denied: {response.text}")
             elif response.status_code == 404:
                 raise CloudNotFoundError(f"Resource not found: {endpoint}")
             elif response.status_code == 409:
                 # Conflict - often quota or state conflict
                 raise CloudQuotaError(f"Resource conflict: {response.text}")
             elif response.status_code >= 400:
-                raise CloudError(
-                    f"MaaS API error {response.status_code}: {response.text}"
-                )
+                raise CloudError(f"MaaS API error {response.status_code}: {response.text}")
 
             # Return JSON if available
             if response.content:
@@ -297,18 +295,14 @@ class MaaSCloud(BaseCloud):
         created_at = None
         if data.get("created"):
             try:
-                created_at = datetime.fromisoformat(
-                    data["created"].replace("Z", "+00:00")
-                )
+                created_at = datetime.fromisoformat(data["created"].replace("Z", "+00:00"))
             except (ValueError, TypeError):
                 pass
 
         updated_at = None
         if data.get("updated"):
             try:
-                updated_at = datetime.fromisoformat(
-                    data["updated"].replace("Z", "+00:00")
-                )
+                updated_at = datetime.fromisoformat(data["updated"].replace("Z", "+00:00"))
             except (ValueError, TypeError):
                 pass
 
@@ -429,7 +423,7 @@ class MaaSCloud(BaseCloud):
         for device in data.get("physicalblockdevice_set", []):
             total_bytes += device.get("size", 0)
 
-        return total_bytes // (1024 ** 3)
+        return total_bytes // (1024**3)
 
     def authenticate(self) -> bool:
         """Authenticate with MaaS by testing API access.
@@ -492,9 +486,7 @@ class MaaSCloud(BaseCloud):
             try:
                 machines.append(self._parse_machine(machine_data))
             except Exception as e:
-                logger.warning(
-                    f"Failed to parse machine {machine_data.get('system_id')}: {e}"
-                )
+                logger.warning(f"Failed to parse machine {machine_data.get('system_id')}: {e}")
 
         return machines
 
@@ -574,9 +566,7 @@ class MaaSCloud(BaseCloud):
             allocated = self._request("POST", "machines/", data={"op": "allocate", **allocate_data})
         except CloudError as e:
             if "No matching machine" in str(e) or "409" in str(e):
-                raise CloudQuotaError(
-                    "No machines available matching the specification"
-                ) from e
+                raise CloudQuotaError("No machines available matching the specification") from e
             raise
 
         system_id = allocated.get("system_id")
@@ -913,15 +903,21 @@ class MaaSCloud(BaseCloud):
             images = []
 
             for resource in data or []:
-                images.append({
-                    "id": resource.get("id"),
-                    "name": f"{resource.get('name')}/{resource.get('architecture')}",
-                    "osystem": resource.get("name", "").split("/")[0] if "/" in resource.get("name", "") else resource.get("name"),
-                    "release": resource.get("name", "").split("/")[1] if "/" in resource.get("name", "") else "",
-                    "architecture": resource.get("architecture", ""),
-                    "type": resource.get("type", ""),
-                    "subarches": resource.get("subarches", ""),
-                })
+                images.append(
+                    {
+                        "id": resource.get("id"),
+                        "name": f"{resource.get('name')}/{resource.get('architecture')}",
+                        "osystem": resource.get("name", "").split("/")[0]
+                        if "/" in resource.get("name", "")
+                        else resource.get("name"),
+                        "release": resource.get("name", "").split("/")[1]
+                        if "/" in resource.get("name", "")
+                        else "",
+                        "architecture": resource.get("architecture", ""),
+                        "type": resource.get("type", ""),
+                        "subarches": resource.get("subarches", ""),
+                    }
+                )
 
             return images
         except CloudError:
@@ -974,11 +970,13 @@ class MaaSCloud(BaseCloud):
             zones = []
 
             for zone in data or []:
-                zones.append({
-                    "id": zone.get("id"),
-                    "name": zone.get("name", ""),
-                    "description": zone.get("description", ""),
-                })
+                zones.append(
+                    {
+                        "id": zone.get("id"),
+                        "name": zone.get("name", ""),
+                        "description": zone.get("description", ""),
+                    }
+                )
 
             return zones
         except CloudError:
@@ -995,11 +993,13 @@ class MaaSCloud(BaseCloud):
             pools = []
 
             for pool in data or []:
-                pools.append({
-                    "id": pool.get("id"),
-                    "name": pool.get("name", ""),
-                    "description": pool.get("description", ""),
-                })
+                pools.append(
+                    {
+                        "id": pool.get("id"),
+                        "name": pool.get("name", ""),
+                        "description": pool.get("description", ""),
+                    }
+                )
 
             return pools
         except CloudError:
@@ -1016,12 +1016,14 @@ class MaaSCloud(BaseCloud):
             tags = []
 
             for tag in data or []:
-                tags.append({
-                    "name": tag.get("name", ""),
-                    "definition": tag.get("definition", ""),
-                    "comment": tag.get("comment", ""),
-                    "kernel_opts": tag.get("kernel_opts", ""),
-                })
+                tags.append(
+                    {
+                        "name": tag.get("name", ""),
+                        "definition": tag.get("definition", ""),
+                        "comment": tag.get("comment", ""),
+                        "kernel_opts": tag.get("kernel_opts", ""),
+                    }
+                )
 
             return tags
         except CloudError:
@@ -1070,14 +1072,16 @@ class MaaSCloud(BaseCloud):
 
             events = []
             for event in data.get("events", []):
-                events.append({
-                    "id": event.get("id"),
-                    "type": event.get("type", ""),
-                    "description": event.get("description", ""),
-                    "created": event.get("created", ""),
-                    "node": event.get("node", ""),
-                    "hostname": event.get("hostname", ""),
-                })
+                events.append(
+                    {
+                        "id": event.get("id"),
+                        "type": event.get("type", ""),
+                        "description": event.get("description", ""),
+                        "created": event.get("created", ""),
+                        "node": event.get("node", ""),
+                        "hostname": event.get("hostname", ""),
+                    }
+                )
 
             return events
         except CloudError:

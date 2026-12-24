@@ -27,10 +27,11 @@ expected.
 
 from __future__ import annotations
 
-import pytest
-from penguin_dal import DB
+from datetime import UTC
 
+import pytest
 from app.db.rls import CROSS_TENANT_SENTINEL, install_rls_events, set_current_tenant
+from penguin_dal import DB
 
 TENANT_A = "tenant-a"
 TENANT_B = "tenant-b"
@@ -53,9 +54,7 @@ def two_tenant_biomes(pg_db: DB) -> tuple[int, int]:
     return id_a, id_b
 
 
-def test_tenant_a_sees_only_own_row(
-    pg_db_scoped: DB, two_tenant_biomes: tuple[int, int]
-) -> None:
+def test_tenant_a_sees_only_own_row(pg_db_scoped: DB, two_tenant_biomes: tuple[int, int]) -> None:
     """With the GUC set to tenant A, a scoped-role query returns ONLY tenant A's row."""
     install_rls_events(pg_db_scoped.engine)
     set_current_tenant(TENANT_A)
@@ -69,9 +68,7 @@ def test_tenant_a_sees_only_own_row(
     assert len(rows) == 1
 
 
-def test_tenant_b_sees_only_own_row(
-    pg_db_scoped: DB, two_tenant_biomes: tuple[int, int]
-) -> None:
+def test_tenant_b_sees_only_own_row(pg_db_scoped: DB, two_tenant_biomes: tuple[int, int]) -> None:
     """Symmetric check: tenant B's GUC value returns only tenant B's row, never tenant A's."""
     install_rls_events(pg_db_scoped.engine)
     set_current_tenant(TENANT_B)
@@ -85,9 +82,7 @@ def test_tenant_b_sees_only_own_row(
     assert len(rows) == 1
 
 
-def test_unset_tenant_is_fail_closed(
-    pg_db_scoped: DB, two_tenant_biomes: tuple[int, int]
-) -> None:
+def test_unset_tenant_is_fail_closed(pg_db_scoped: DB, two_tenant_biomes: tuple[int, int]) -> None:
     """No tenant on the ContextVar -> zero rows, never every row (fail closed, not fail open).
 
     This is the case that most directly distinguishes "wiring present but no
@@ -126,9 +121,7 @@ def test_cross_tenant_sentinel_sees_all_rows(
     assert len(rows) == 2
 
 
-def test_owner_connection_is_rls_exempt(
-    pg_db: DB, two_tenant_biomes: tuple[int, int]
-) -> None:
+def test_owner_connection_is_rls_exempt(pg_db: DB, two_tenant_biomes: tuple[int, int]) -> None:
     """Documents WHY ``pg_db`` can't be used to catch FIX #7a: owners bypass RLS entirely.
 
     Not a test of ``app.db.rls`` -- a regression guard on the test
@@ -162,24 +155,25 @@ def _seed_webhook_endpoint(owner_db: DB, *, url: str, tenant_id: str) -> int:
     """Insert a minimal ``webhook_endpoints`` row as the table OWNER (bypasses
     RLS on insert). created_at/updated_at have no server-side DEFAULT (see
     the note in app.api.webhooks.create_webhook) -- supplied explicitly."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return owner_db.webhook_endpoints.insert(
-        tenant_id=tenant_id, url=url, signing_mode="ed25519", active=True,
-        event_filter=[], retry_policy={"mode": "standard"},
-        created_at=now, updated_at=now,
+        tenant_id=tenant_id,
+        url=url,
+        signing_mode="ed25519",
+        active=True,
+        event_filter=[],
+        retry_policy={"mode": "standard"},
+        created_at=now,
+        updated_at=now,
     )
 
 
 @pytest.fixture
 def two_tenant_webhook_endpoints(pg_db: DB) -> tuple[int, int]:
-    id_a = _seed_webhook_endpoint(
-        pg_db, url="https://a.example.com/hook", tenant_id=TENANT_A
-    )
-    id_b = _seed_webhook_endpoint(
-        pg_db, url="https://b.example.com/hook", tenant_id=TENANT_B
-    )
+    id_a = _seed_webhook_endpoint(pg_db, url="https://a.example.com/hook", tenant_id=TENANT_A)
+    id_b = _seed_webhook_endpoint(pg_db, url="https://b.example.com/hook", tenant_id=TENANT_B)
     return id_a, id_b
 
 
@@ -269,9 +263,9 @@ def _seed_node(owner_db: DB, *, name: str, tenant_id: str) -> int:
     invisible to penguin-dal's reflected-table insert) -- supplied
     explicitly, same convention as every other direct-insert seed helper in
     this test suite."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return int(
         owner_db.nodes.insert(
             name=name,
@@ -290,9 +284,9 @@ def _seed_node_event(db: DB, *, node_id: int, tenant_id: str, stage: str) -> int
     succeed_as_scoped_role`` below). ``ts``/``created_at`` have no
     server-side DEFAULT either (same ORM-side-only gap as ``nodes``) --
     supplied explicitly."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return int(
         db.node_events.insert(
             node_id=node_id,
@@ -375,9 +369,7 @@ def test_node_events_owner_connection_is_rls_exempt(
     assert tenant_ids == {TENANT_A, TENANT_B}
 
 
-def test_node_events_insert_and_select_succeed_as_scoped_role(
-    pg_db: DB, pg_db_scoped: DB
-) -> None:
+def test_node_events_insert_and_select_succeed_as_scoped_role(pg_db: DB, pg_db_scoped: DB) -> None:
     """Regression: gh-22. The baseline migration's ``m1_tables`` GRANT loop
     omitted ``node_events`` entirely -- "api-manager-rw" (the role
     ``app.api.nodes``' ``POST /nodes/{id}/events`` handler actually runs as
@@ -401,9 +393,7 @@ def test_node_events_insert_and_select_succeed_as_scoped_role(
     install_rls_events(pg_db_scoped.engine)
     set_current_tenant(TENANT_A)
     try:
-        new_id = _seed_node_event(
-            pg_db_scoped, node_id=node_id, tenant_id=TENANT_A, stage="boot"
-        )
+        new_id = _seed_node_event(pg_db_scoped, node_id=node_id, tenant_id=TENANT_A, stage="boot")
         rows = pg_db_scoped(pg_db_scoped.node_events.id == new_id).select()
     finally:
         set_current_tenant(None)
@@ -440,11 +430,11 @@ def test_api_manager_rw_can_insert_into_every_insert_granted_table_kind(
     needed one) to prove the class of bug is closed, not just node_events.
     """
     import uuid
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from app.security.audit_chain import AuditEventWriter
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # FK/seed targets, inserted as the table owner (pg_db) -- these aren't
     # what's under test here (node/biome INSERT-as-scoped-role is already
@@ -475,22 +465,12 @@ def test_api_manager_rw_can_insert_into_every_insert_granted_table_kind(
             created_at=now,
             updated_at=now,
         )
-        assert (
-            len(
-                pg_db_scoped(
-                    pg_db_scoped.webhook_endpoints.id == new_webhook_id
-                ).select()
-            )
-            == 1
-        )
+        assert len(pg_db_scoped(pg_db_scoped.webhook_endpoints.id == new_webhook_id).select()) == 1
 
         new_event_id = _seed_node_event(
             pg_db_scoped, node_id=node_id, tenant_id=TENANT_A, stage="probe"
         )
-        assert (
-            len(pg_db_scoped(pg_db_scoped.node_events.id == new_event_id).select())
-            == 1
-        )
+        assert len(pg_db_scoped(pg_db_scoped.node_events.id == new_event_id).select()) == 1
 
         # --- UUID-PK tables: no sequence involved, must keep working ---
         writer = AuditEventWriter(pg_db_scoped, "probe-cluster")
@@ -521,9 +501,7 @@ def test_api_manager_rw_can_insert_into_every_insert_granted_table_kind(
             rotation_class="vault-unseal",
             created_at=now,
         )
-        assert (
-            len(pg_db_scoped(pg_db_scoped.joiner_secrets.id == js_id).select()) == 1
-        )
+        assert len(pg_db_scoped(pg_db_scoped.joiner_secrets.id == js_id).select()) == 1
     finally:
         set_current_tenant(None)
 
@@ -546,11 +524,15 @@ def test_api_manager_rw_can_insert_into_every_insert_granted_table_kind(
 
 def _seed_cluster(owner_db: DB, *, cluster_id: str, name: str, tenant_id: str) -> str:
     """Insert a minimal ``clusters`` row as the table OWNER (bypasses RLS on insert)."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     owner_db.clusters.insert(
-        id=cluster_id, tenant_id=tenant_id, name=name, created_at=now, updated_at=now,
+        id=cluster_id,
+        tenant_id=tenant_id,
+        name=name,
+        created_at=now,
+        updated_at=now,
     )
     return cluster_id
 
@@ -617,7 +599,10 @@ def _seed_storage_quota(owner_db: DB, *, tenant_id: str, resource_type: str = "s
 
     quota_id = str(_uuid.uuid4())
     owner_db.storage_quotas.insert(
-        id=quota_id, tenant_id=tenant_id, resource_type=resource_type, unit="GB",
+        id=quota_id,
+        tenant_id=tenant_id,
+        resource_type=resource_type,
+        unit="GB",
     )
     return quota_id
 
@@ -684,8 +669,12 @@ def _seed_storage_quota_request(owner_db: DB, *, tenant_id: str) -> str:
 
     req_id = str(_uuid.uuid4())
     owner_db.storage_quota_requests.insert(
-        id=req_id, tenant_id=tenant_id, resource_type="storage",
-        requested_value=100, unit="GB", justification="need more",
+        id=req_id,
+        tenant_id=tenant_id,
+        resource_type="storage",
+        requested_value=100,
+        unit="GB",
+        justification="need more",
     )
     return req_id
 
@@ -770,8 +759,12 @@ def test_storage_quota_requests_with_check_rejects_mismatched_tenant_insert(
     try:
         with _pytest.raises(ProgrammingError, match="row-level security"):
             pg_db_scoped.storage_quota_requests.insert(
-                id=str(_uuid.uuid4()), tenant_id=TENANT_B, resource_type="storage",
-                requested_value=50, unit="GB", justification="cross-tenant attempt",
+                id=str(_uuid.uuid4()),
+                tenant_id=TENANT_B,
+                resource_type="storage",
+                requested_value=50,
+                unit="GB",
+                justification="cross-tenant attempt",
             )
     finally:
         set_current_tenant(None)
@@ -780,7 +773,10 @@ def test_storage_quota_requests_with_check_rejects_mismatched_tenant_insert(
 def _seed_biome_group(owner_db: DB, *, name: str, tenant_id: str) -> int:
     return int(
         owner_db.biome_groups.insert(
-            tenant_id=tenant_id, name=name, display_name=name, biomes=[],
+            tenant_id=tenant_id,
+            name=name,
+            display_name=name,
+            biomes=[],
         )
     )
 
@@ -861,15 +857,21 @@ def test_api_manager_rw_can_insert_into_gh21_orphan_serial_and_uuid_pk_tables(
     set_current_tenant(TENANT_A)
     try:
         image_id = pg_db_scoped.ipxe_images.insert(
-            name="ubuntu-24.04-seq-probe", display_name="Ubuntu 24.04",
-            os_version="24.04", architecture="amd64",
-            kernel_path="minio://kernel", initrd_path="minio://initrd",
+            name="ubuntu-24.04-seq-probe",
+            display_name="Ubuntu 24.04",
+            os_version="24.04",
+            architecture="amd64",
+            kernel_path="minio://kernel",
+            initrd_path="minio://initrd",
         )
         assert len(pg_db_scoped(pg_db_scoped.ipxe_images.id == image_id).select()) == 1
 
         quota_id = str(_uuid.uuid4())
         pg_db_scoped.storage_quotas.insert(
-            id=quota_id, tenant_id=TENANT_A, resource_type="storage", unit="GB",
+            id=quota_id,
+            tenant_id=TENANT_A,
+            resource_type="storage",
+            unit="GB",
         )
         assert len(pg_db_scoped(pg_db_scoped.storage_quotas.id == quota_id).select()) == 1
     finally:

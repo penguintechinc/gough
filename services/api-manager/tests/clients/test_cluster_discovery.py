@@ -14,7 +14,6 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from app.clients.cluster_discovery import (
     ClusterDiscoveryUnavailable,
     DiscoveredMember,
@@ -28,7 +27,8 @@ async def test_rejects_cloud_metadata_ip() -> None:
     fetch -- the classic SSRF pivot to steal node cloud credentials."""
     with pytest.raises(ClusterDiscoveryUnavailable, match="blocked address"):
         await discover_inventory(
-            kind="lxd", endpoint="http://169.254.169.254/latest/meta-data/",
+            kind="lxd",
+            endpoint="http://169.254.169.254/latest/meta-data/",
         )
 
 
@@ -69,9 +69,13 @@ async def test_allows_private_network_endpoint() -> None:
     not the SSRF vector this guard targets."""
     mock_response = MagicMock()
     mock_response.raise_for_status = MagicMock()
-    mock_response.json = MagicMock(return_value={
-        "metadata": [{"server_name": "node-a", "url": "10.0.0.5", "status": "Online", "roles": []}],
-    })
+    mock_response.json = MagicMock(
+        return_value={
+            "metadata": [
+                {"server_name": "node-a", "url": "10.0.0.5", "status": "Online", "roles": []}
+            ],
+        }
+    )
 
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=mock_response)
@@ -84,7 +88,9 @@ async def test_allows_private_network_endpoint() -> None:
     with patch("app.clients.cluster_discovery.httpx.AsyncClient", return_value=mock_client):
         members = await discover_inventory(kind="lxd", endpoint="https://10.0.0.5:8443")
 
-    assert members == [DiscoveredMember(name="node-a", address="10.0.0.5", role=None, status="Online")]
+    assert members == [
+        DiscoveredMember(name="node-a", address="10.0.0.5", role=None, status="Online")
+    ]
     mock_client.get.assert_awaited_once()
 
 
@@ -116,9 +122,7 @@ async def test_rejects_hostname_resolving_to_blocked_ip() -> None:
 
     with patch.object(loop, "getaddrinfo", side_effect=_fake_getaddrinfo):
         with pytest.raises(ClusterDiscoveryUnavailable, match="blocked address"):
-            await discover_inventory(
-                kind="lxd", endpoint="https://evil.example.com:8443"
-            )
+            await discover_inventory(kind="lxd", endpoint="https://evil.example.com:8443")
 
 
 # regression: SSRF TOCTOU cluster_discovery (sec review)
@@ -148,12 +152,11 @@ async def test_connect_pins_vetted_ip_not_hostname() -> None:
     mock_client.__aexit__ = AsyncMock(return_value=False)
     mock_client.follow_redirects = False
 
-    with patch.object(loop, "getaddrinfo", side_effect=_fake_getaddrinfo), patch(
-        "app.clients.cluster_discovery.httpx.AsyncClient", return_value=mock_client
+    with (
+        patch.object(loop, "getaddrinfo", side_effect=_fake_getaddrinfo),
+        patch("app.clients.cluster_discovery.httpx.AsyncClient", return_value=mock_client),
     ):
-        await discover_inventory(
-            kind="lxd", endpoint="https://cluster.example.com:8443"
-        )
+        await discover_inventory(kind="lxd", endpoint="https://cluster.example.com:8443")
 
     # Exactly one DNS lookup for the whole call -- no re-resolution at
     # connect time.
@@ -195,11 +198,12 @@ async def test_redirects_disabled_on_discovery_client() -> None:
     mock_client.__aexit__ = AsyncMock(return_value=False)
     mock_client.follow_redirects = False
 
-    with patch.object(loop, "getaddrinfo", side_effect=_fake_getaddrinfo), patch(
-        "app.clients.cluster_discovery.httpx.AsyncClient", return_value=mock_client
-    ) as mock_ctor:
-        await discover_inventory(
-            kind="lxd", endpoint="https://cluster.example.com:8443"
-        )
+    with (
+        patch.object(loop, "getaddrinfo", side_effect=_fake_getaddrinfo),
+        patch(
+            "app.clients.cluster_discovery.httpx.AsyncClient", return_value=mock_client
+        ) as mock_ctor,
+    ):
+        await discover_inventory(kind="lxd", endpoint="https://cluster.example.com:8443")
 
     assert mock_ctor.call_args.kwargs["follow_redirects"] is False

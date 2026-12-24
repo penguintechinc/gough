@@ -1,5 +1,4 @@
-"""
-Worker-iPXE Container - iPXE Provisioning Worker
+"""Worker-iPXE Container - iPXE Provisioning Worker
 
 Provides DHCP, TFTP, and HTTP boot services for iPXE-based
 bare metal provisioning. Handles machine discovery, power management,

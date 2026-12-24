@@ -26,15 +26,14 @@ import importlib
 import io
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
-from quart import Quart, g
-
 from app.clouds import CLOUD_REGISTRY
 from app.clouds.base import BaseCloud, Machine, MachineSpec, MachineState
+from quart import Quart, g
 
 FAKE_PROVIDER_TYPE = "fakecloud"
 
@@ -89,7 +88,7 @@ class FakeCloud(BaseCloud):
             size=spec.size if spec else "small",
             public_ips=["203.0.113.10"],
             private_ips=["10.0.0.10"],
-            created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
             tags=dict(spec.tags) if spec else {},
         )
 
@@ -143,9 +142,8 @@ def shipped_schema_db():
     penguin-dal connects over it by reflection with no table definitions of its
     own. Whatever columns exist here are the columns a deployment has.
     """
-    from penguin_dal import DB
-
     from app.models_sqlalchemy import convert_pydal_to_sqlalchemy_uri, create_all_tables
+    from penguin_dal import DB
 
     tmpdir = tempfile.mkdtemp(prefix="gough-multicloud-")
     pydal_uri = f"sqlite://{os.path.join(tmpdir, 'gough.db')}"
@@ -348,9 +346,7 @@ class TestOpenedSurfaceReadPaths:
     async def test_machine_lifecycle_actions(self, cloud_client, shipped_schema_db):
         pid = _seed_provider(shipped_schema_db)
         for action in ("start", "stop", "reboot"):
-            resp = await cloud_client.post(
-                f"/api/v1/clouds/{pid}/machines/m-fake-001/{action}"
-            )
+            resp = await cloud_client.post(f"/api/v1/clouds/{pid}/machines/m-fake-001/{action}")
             assert resp.status_code == 200, f"{action} returned {resp.status_code}"
 
 
@@ -437,27 +433,56 @@ class TestShippedSchemaMatchesCloudApi:
     """
 
     #: Columns app/api/clouds.py writes on cloud_machines.
-    MACHINE_API_COLUMNS = frozenset({
-        "provider_id", "external_id", "hostname", "status", "zone", "os_image",
-        "machine_type", "public_ips", "private_ips", "ip_address", "private_ip",
-        "tags", "metadata",
-    })
+    MACHINE_API_COLUMNS = frozenset(
+        {
+            "provider_id",
+            "external_id",
+            "hostname",
+            "status",
+            "zone",
+            "os_image",
+            "machine_type",
+            "public_ips",
+            "private_ips",
+            "ip_address",
+            "private_ip",
+            "tags",
+            "metadata",
+        }
+    )
 
     #: Columns with no reader today, kept because they are the schema side of
     #: planned capacity and LXD/FleetDM work. Dropping them to match the API
     #: would delete those features quietly, so they are asserted, not assumed.
-    MACHINE_RESERVED_COLUMNS = frozenset({
-        "architecture", "cpu_count", "memory_mb", "storage_gb",
-        "lxd_cluster_id", "fleet_host_id",
-    })
+    MACHINE_RESERVED_COLUMNS = frozenset(
+        {
+            "architecture",
+            "cpu_count",
+            "memory_mb",
+            "storage_gb",
+            "lxd_cluster_id",
+            "fleet_host_id",
+        }
+    )
 
-    PROVIDER_API_COLUMNS = frozenset({
-        "name", "provider_type", "config_data", "status", "is_active",
-    })
+    PROVIDER_API_COLUMNS = frozenset(
+        {
+            "name",
+            "provider_type",
+            "config_data",
+            "status",
+            "is_active",
+        }
+    )
 
-    PROVIDER_RESERVED_COLUMNS = frozenset({
-        "description", "region", "credentials_path", "last_sync_at",
-    })
+    PROVIDER_RESERVED_COLUMNS = frozenset(
+        {
+            "description",
+            "region",
+            "credentials_path",
+            "last_sync_at",
+        }
+    )
 
     @staticmethod
     def _columns(db, table_name: str) -> set[str]:
@@ -508,9 +533,11 @@ class TestProvisionedMachineRoundTrips:
         )
         assert resp.status_code == 201
 
-        row = shipped_schema_db(
-            shipped_schema_db.cloud_machines.external_id == "m-fake-001"
-        ).select().first()
+        row = (
+            shipped_schema_db(shipped_schema_db.cloud_machines.external_id == "m-fake-001")
+            .select()
+            .first()
+        )
         assert row is not None, "machine was not persisted"
 
         assert row.hostname == "web-01"
@@ -527,9 +554,11 @@ class TestProvisionedMachineRoundTrips:
             f"/api/v1/clouds/{pid}/machines",
             json={"name": "web-01", "image": "ubuntu-22.04", "size": "small"},
         )
-        row = shipped_schema_db(
-            shipped_schema_db.cloud_machines.external_id == "m-fake-001"
-        ).select().first()
+        row = (
+            shipped_schema_db(shipped_schema_db.cloud_machines.external_id == "m-fake-001")
+            .select()
+            .first()
+        )
 
         assert row.public_ips == ["203.0.113.10"]
         assert row.private_ips == ["10.0.0.10"]
@@ -537,9 +566,7 @@ class TestProvisionedMachineRoundTrips:
         assert row.ip_address == "203.0.113.10"
         assert row.private_ip == "10.0.0.10"
 
-    async def test_tags_persist_as_a_dict_licensing_can_read(
-        self, cloud_client, shipped_schema_db
-    ):
+    async def test_tags_persist_as_a_dict_licensing_can_read(self, cloud_client, shipped_schema_db):
         """count_active_nodes() reads the gough-managed marker off this column,
         so it has to come back as a dict, not a stringified one."""
         from app.licensing import _machine_is_gough_managed
@@ -548,13 +575,17 @@ class TestProvisionedMachineRoundTrips:
         await cloud_client.post(
             f"/api/v1/clouds/{pid}/machines",
             json={
-                "name": "web-01", "image": "ubuntu-22.04", "size": "small",
+                "name": "web-01",
+                "image": "ubuntu-22.04",
+                "size": "small",
                 "tags": {"role": "web"},
             },
         )
-        row = shipped_schema_db(
-            shipped_schema_db.cloud_machines.external_id == "m-fake-001"
-        ).select().first()
+        row = (
+            shipped_schema_db(shipped_schema_db.cloud_machines.external_id == "m-fake-001")
+            .select()
+            .first()
+        )
 
         assert isinstance(row.tags, dict)
         assert row.tags["role"] == "web", "operator tag was dropped"
@@ -607,9 +638,7 @@ class TestProviderCredentialsNeverLeave:
         db.commit()
         return provider_id
 
-    async def test_get_provider_omits_credentials(
-        self, cloud_client, shipped_schema_db
-    ):
+    async def test_get_provider_omits_credentials(self, cloud_client, shipped_schema_db):
         pid = self._seed_with_credentials(shipped_schema_db)
         resp = await cloud_client.get(f"/api/v1/clouds/{pid}")
         assert resp.status_code == 200
@@ -622,9 +651,7 @@ class TestProviderCredentialsNeverLeave:
         assert body["name"] == "aws-prod"
         assert body["provider_type"] == "aws"
 
-    async def test_list_providers_omits_credentials(
-        self, cloud_client, shipped_schema_db
-    ):
+    async def test_list_providers_omits_credentials(self, cloud_client, shipped_schema_db):
         self._seed_with_credentials(shipped_schema_db)
         resp = await cloud_client.get("/api/v1/clouds/")
         assert resp.status_code == 200
@@ -636,9 +663,7 @@ class TestProviderCredentialsNeverLeave:
             assert not leaked, f"credential fields returned: {leaked}"
         assert "wJalrXUtnFEMI" not in await resp.get_data(as_text=True)
 
-    async def test_provider_response_is_an_exact_allow_list(
-        self, cloud_client, shipped_schema_db
-    ):
+    async def test_provider_response_is_an_exact_allow_list(self, cloud_client, shipped_schema_db):
         """A column added to cloud_providers later must not reach the API just
         by existing -- the projection has to be updated deliberately."""
         from app.api.clouds import _PROVIDER_PUBLIC_FIELDS

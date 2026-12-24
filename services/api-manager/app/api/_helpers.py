@@ -17,9 +17,10 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 from quart import jsonify, request
@@ -40,7 +41,7 @@ def _request_id() -> str:
 def _meta(**extra: Any) -> dict:
     base = {
         "version": 1,
-        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "request_id": _request_id(),
     }
     for k, v in extra.items():
@@ -53,8 +54,8 @@ def envelope_success(
     data: Any,
     status_code: int = 200,
     *,
-    next_cursor: Optional[str] = None,
-    extra_meta: Optional[dict] = None,
+    next_cursor: str | None = None,
+    extra_meta: dict | None = None,
 ):
     body = {
         "status": "success",
@@ -69,7 +70,7 @@ def envelope_error(
     message: str,
     status_code: int,
     *,
-    details: Optional[dict] = None,
+    details: dict | None = None,
 ):
     body = {
         "status": "error",
@@ -85,11 +86,12 @@ def envelope_error(
 
 # Convenience shortcuts for the common error slugs from the spec table.
 
+
 def err_bad_request(message: str = "Malformed request body or content-type"):
     return envelope_error("bad_request", message, 400)
 
 
-def err_validation(message: str, *, violations: Optional[list] = None):
+def err_validation(message: str, *, violations: list | None = None):
     return envelope_error(
         "validation_failed",
         message,
@@ -102,7 +104,7 @@ def err_not_found(message: str = "Resource not found"):
     return envelope_error("not_found", message, 404)
 
 
-def err_conflict(message: str, *, details: Optional[dict] = None):
+def err_conflict(message: str, *, details: dict | None = None):
     return envelope_error("conflict", message, 409, details=details)
 
 
@@ -114,11 +116,15 @@ def err_forbidden(message: str = "Forbidden"):
     return envelope_error("forbidden", message, 403)
 
 
+def err_unauthorized(message: str = "Unauthorized"):
+    return envelope_error("unauthorized", message, 401)
+
+
 def err_internal(message: str = "Unexpected internal error"):
     return envelope_error("internal_error", message, 500)
 
 
-def err_license_required(message: str, *, details: Optional[dict] = None):
+def err_license_required(message: str, *, details: dict | None = None):
     """402 for a request refused on license entitlement grounds.
 
     Distinct from 403: the caller is authenticated and authorized, the
@@ -128,7 +134,7 @@ def err_license_required(message: str, *, details: Optional[dict] = None):
     return envelope_error("license_required", message, 402, details=details)
 
 
-def err_feature_disabled(message: str, *, details: Optional[dict] = None):
+def err_feature_disabled(message: str, *, details: dict | None = None):
     """404 for a surface switched off by a feature flag.
 
     404 rather than 403 so a disabled surface is indistinguishable from one
@@ -194,7 +200,7 @@ _NUMERIC_TAG_KINDS: frozenset[str] = frozenset(
 _SPEED_SUFFIX_RE = re.compile(r"^(\d+(?:\.\d+)?)(g|gbps|m|mbps)?$", re.IGNORECASE)
 
 
-def _coerce_numeric(value: str) -> Optional[float]:
+def _coerce_numeric(value: str) -> float | None:
     """Parse ``value`` into a comparable float.
 
     Accepts integers, decimals, or values with a trailing ``g``/``gbps``/
@@ -212,7 +218,7 @@ def _coerce_numeric(value: str) -> Optional[float]:
     return n
 
 
-def _split_numeric_tag(tag: str) -> Optional[tuple[str, float]]:
+def _split_numeric_tag(tag: str) -> tuple[str, float] | None:
     """If ``tag`` is a numeric-bucketed tag of the form
     ``<key>:<numeric_kind>:<N>``, return ``(prefix, value)`` where
     ``prefix`` is ``<key>:<numeric_kind>``.  Otherwise return ``None``.
@@ -256,7 +262,7 @@ class EligibilityResult:
         }
 
 
-def _normalize_tags(tags: Optional[Iterable[Any]]) -> list[str]:
+def _normalize_tags(tags: Iterable[Any] | None) -> list[str]:
     if not tags:
         return []
     out: list[str] = []
@@ -306,11 +312,11 @@ def _node_tag_index(node_tags: list[str]) -> tuple[set[str], dict[str, float]]:
 
 
 def check_tag_eligibility(
-    requires: Optional[Iterable[str]],
-    forbids: Optional[Iterable[str]],
-    node_tags: Optional[Iterable[Any]],
+    requires: Iterable[str] | None,
+    forbids: Iterable[str] | None,
+    node_tags: Iterable[Any] | None,
     *,
-    resource_violations: Optional[list[dict[str, Any]]] = None,
+    resource_violations: list[dict[str, Any]] | None = None,
 ) -> EligibilityResult:
     """Evaluate biome requirements against a node's effective tags.
 
@@ -352,11 +358,7 @@ def check_tag_eligibility(
         if fbd in cats:
             forbidden_present.append(fbd)
 
-    eligible = (
-        not missing
-        and not forbidden_present
-        and not (resource_violations or [])
-    )
+    eligible = not missing and not forbidden_present and not (resource_violations or [])
 
     return EligibilityResult(
         eligible=eligible,
@@ -382,9 +384,7 @@ def node_effective_tags(db, node) -> list[str]:
     operator_rows: list[Any] = []
     try:
         nid = node.id if hasattr(node, "id") else node["id"]
-        operator_rows = list(
-            db(db.node_tags_operator.node_id == nid).select()
-        )
+        operator_rows = list(db(db.node_tags_operator.node_id == nid).select())
     except Exception:  # noqa: BLE001 — table may be absent on minimal test DBs
         operator_rows = []
 

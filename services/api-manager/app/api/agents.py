@@ -12,14 +12,14 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any
 
 import jwt
-from quart import Blueprint, current_app, g, jsonify, request
+from quart import Blueprint, current_app, jsonify, request
 
-from ..db.run_db import run_db
-from ..middleware import auth_required, get_current_user, roles_required, user_has_role
 from ..audit import get_audit_logger
+from ..db.run_db import run_db
+from ..middleware import auth_required, get_current_user, roles_required
 from ..models import get_db
 
 log = logging.getLogger(__name__)
@@ -116,12 +116,14 @@ async def create_enrollment_key():
     key_id = result
     log.info(f"Enrollment key created by user {current_user['id']}")
 
-    return jsonify({
-        "message": "Enrollment key created",
-        "enrollment_key": enrollment_key,
-        "expires_at": expires_at.isoformat(),
-        "key_id": key_id,
-    }), 201
+    return jsonify(
+        {
+            "message": "Enrollment key created",
+            "enrollment_key": enrollment_key,
+            "expires_at": expires_at.isoformat(),
+            "key_id": key_id,
+        }
+    ), 201
 
 
 @agents_bp.route("/enrollment-keys", methods=["GET"])
@@ -155,21 +157,23 @@ async def list_enrollment_keys():
 
     keys_data = []
     for key in keys:
-        keys_data.append({
-            "id": key["id"],
-            "created_by": key["created_by"],
-            "expires_at": key["expires_at"].isoformat()
-            if key["expires_at"] else None,
-            "is_used": key["is_used"],
-            "used_by_agent": key["used_by_agent"],
-            "created_at": key["created_at"].isoformat()
-            if key["created_at"] else None,
-        })
+        keys_data.append(
+            {
+                "id": key["id"],
+                "created_by": key["created_by"],
+                "expires_at": key["expires_at"].isoformat() if key["expires_at"] else None,
+                "is_used": key["is_used"],
+                "used_by_agent": key["used_by_agent"],
+                "created_at": key["created_at"].isoformat() if key["created_at"] else None,
+            }
+        )
 
-    return jsonify({
-        "enrollment_keys": keys_data,
-        "count": len(keys_data),
-    }), 200
+    return jsonify(
+        {
+            "enrollment_keys": keys_data,
+            "count": len(keys_data),
+        }
+    ), 200
 
 
 @agents_bp.route("/enrollment-keys/<int:key_id>", methods=["DELETE"])
@@ -256,9 +260,7 @@ async def enroll_agent():
     # Hash and find enrollment key. Regression: gh-22. Off the event loop
     # via run_db() instead of blocking the request coroutine inline.
     key_hash = hashlib.sha256(enrollment_key.encode()).hexdigest()
-    key_record = await run_db(
-        lambda: db(db.enrollment_keys.key_hash == key_hash).select().first()
-    )
+    key_record = await run_db(lambda: db(db.enrollment_keys.key_hash == key_hash).select().first())
 
     if not key_record:
         return jsonify({"error": "Invalid enrollment key"}), 401
@@ -298,8 +300,7 @@ async def enroll_agent():
     def _enroll() -> tuple[str, Any]:
         try:
             claimed = db(
-                (db.enrollment_keys.id == key_record.id)
-                & (db.enrollment_keys.is_used == False)  # noqa: E712 -- DAL idiom
+                (db.enrollment_keys.id == key_record.id) & (db.enrollment_keys.is_used == False)  # noqa: E712 -- DAL idiom
             ).update(is_used=True)
             if not claimed:
                 db.commit()
@@ -362,18 +363,20 @@ async def enroll_agent():
     ca_public_key = result
     log.info(f"Agent {hostname} enrolled as {agent_id}")
 
-    return jsonify({
-        "message": "Agent enrolled successfully",
-        "agent_id": agent_id,
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "access_token_expires_in": 3600,
-        "refresh_token_expires_in": 2592000,
-        "ca_public_key": ca_public_key,
-        "config": {
-            "heartbeat_interval": 30,
-        },
-    }), 201
+    return jsonify(
+        {
+            "message": "Agent enrolled successfully",
+            "agent_id": agent_id,
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "access_token_expires_in": 3600,
+            "refresh_token_expires_in": 2592000,
+            "ca_public_key": ca_public_key,
+            "config": {
+                "heartbeat_interval": 30,
+            },
+        }
+    ), 201
 
 
 # ============================================================================
@@ -421,9 +424,7 @@ async def refresh_agent_token():
         # Verify agent exists and is active. Regression: gh-22. Off the
         # event loop via run_db() instead of blocking the request
         # coroutine inline.
-        agent = await run_db(
-            lambda: db(db.access_agents.agent_id == agent_id).select().first()
-        )
+        agent = await run_db(lambda: db(db.access_agents.agent_id == agent_id).select().first())
         if not agent:
             return jsonify({"error": "Agent not found"}), 401
 
@@ -441,12 +442,14 @@ async def refresh_agent_token():
 
         log.debug(f"Tokens refreshed for agent {agent_id}")
 
-        return jsonify({
-            "access_token": access_token,
-            "refresh_token": new_refresh_token,
-            "access_token_expires_in": 3600,
-            "refresh_token_expires_in": 2592000,
-        }), 200
+        return jsonify(
+            {
+                "access_token": access_token,
+                "refresh_token": new_refresh_token,
+                "access_token_expires_in": 3600,
+                "refresh_token_expires_in": 2592000,
+            }
+        ), 200
 
     except jwt.ExpiredSignatureError:
         return jsonify({"error": "Refresh token expired"}), 401
@@ -503,10 +506,12 @@ async def agent_heartbeat():
     # Check for pending commands (future feature)
     commands = []
 
-    return jsonify({
-        "status": "ok",
-        "commands": commands,
-    }), 200
+    return jsonify(
+        {
+            "status": "ok",
+            "commands": commands,
+        }
+    ), 200
 
 
 # ============================================================================
@@ -542,24 +547,28 @@ async def list_agents():
 
     agents_data = []
     for agent in agents:
-        agents_data.append({
-            "id": agent["id"],
-            "agent_id": agent["agent_id"],
-            "hostname": agent["hostname"],
-            "ip_address": agent["ip_address"],
-            "status": agent["status"],
-            "capabilities": _parse_capabilities(agent["capabilities"]),
-            "enrollment_completed": agent["enrollment_completed"],
-            "last_heartbeat": agent["last_heartbeat"].isoformat()
-            if agent["last_heartbeat"] else None,
-            "enrolled_at": agent["enrolled_at"].isoformat()
-            if agent["enrolled_at"] else None,
-        })
+        agents_data.append(
+            {
+                "id": agent["id"],
+                "agent_id": agent["agent_id"],
+                "hostname": agent["hostname"],
+                "ip_address": agent["ip_address"],
+                "status": agent["status"],
+                "capabilities": _parse_capabilities(agent["capabilities"]),
+                "enrollment_completed": agent["enrollment_completed"],
+                "last_heartbeat": agent["last_heartbeat"].isoformat()
+                if agent["last_heartbeat"]
+                else None,
+                "enrolled_at": agent["enrolled_at"].isoformat() if agent["enrolled_at"] else None,
+            }
+        )
 
-    return jsonify({
-        "agents": agents_data,
-        "count": len(agents_data),
-    }), 200
+    return jsonify(
+        {
+            "agents": agents_data,
+            "count": len(agents_data),
+        }
+    ), 200
 
 
 @agents_bp.route("/<agent_id>", methods=["GET"])
@@ -579,29 +588,28 @@ async def get_agent(agent_id: str):
 
     # Regression: gh-22. Off the event loop via run_db() instead of
     # blocking the request coroutine inline.
-    agent = await run_db(
-        lambda: db(db.access_agents.agent_id == agent_id).select().first()
-    )
+    agent = await run_db(lambda: db(db.access_agents.agent_id == agent_id).select().first())
     if not agent:
         return jsonify({"error": "Agent not found"}), 404
 
-    return jsonify({
-        "agent": {
-            "id": agent.id,
-            "agent_id": agent.agent_id,
-            "hostname": agent.hostname,
-            "ip_address": agent.ip_address,
-            "status": agent.status,
-            "capabilities": _parse_capabilities(agent.capabilities),
-            "enrollment_completed": agent.enrollment_completed,
-            "last_heartbeat": agent.last_heartbeat.isoformat()
-            if agent.last_heartbeat else None,
-            "enrolled_at": agent.enrolled_at.isoformat()
-            if agent.enrolled_at else None,
-            "created_at": agent.created_at.isoformat()
-            if agent.created_at else None,
-        },
-    }), 200
+    return jsonify(
+        {
+            "agent": {
+                "id": agent.id,
+                "agent_id": agent.agent_id,
+                "hostname": agent.hostname,
+                "ip_address": agent.ip_address,
+                "status": agent.status,
+                "capabilities": _parse_capabilities(agent.capabilities),
+                "enrollment_completed": agent.enrollment_completed,
+                "last_heartbeat": agent.last_heartbeat.isoformat()
+                if agent.last_heartbeat
+                else None,
+                "enrolled_at": agent.enrolled_at.isoformat() if agent.enrolled_at else None,
+                "created_at": agent.created_at.isoformat() if agent.created_at else None,
+            },
+        }
+    ), 200
 
 
 @agents_bp.route("/<agent_id>/suspend", methods=["POST"])
@@ -750,7 +758,7 @@ def _create_agent_refresh_token(agent_id: str) -> tuple:
     return token, expires
 
 
-async def _validate_agent_token() -> Optional[str]:
+async def _validate_agent_token() -> str | None:
     """Validate agent access token from request.
 
     Returns:

@@ -145,9 +145,7 @@ class GrpcAuthInterceptor(aio.ServerInterceptor):
                 claims=claims,
             )
 
-        raise MissingCredentialError(
-            "no valid peer SVID or machine JWT presented for this RPC"
-        )
+        raise MissingCredentialError("no valid peer SVID or machine JWT presented for this RPC")
 
     async def intercept_service(
         self,
@@ -162,9 +160,7 @@ class GrpcAuthInterceptor(aio.ServerInterceptor):
         method = handler_call_details.method
 
         async def _reject(context: aio.ServicerContext[Any, Any], exc: CredentialError) -> None:
-            grpc_auth_rejected_total.labels(
-                method=method, reason=type(exc).__name__
-            ).inc()
+            grpc_auth_rejected_total.labels(method=method, reason=type(exc).__name__).inc()
             log.warning("gRPC RPC %s rejected: %s", method, exc)
             await context.abort(grpc.StatusCode.UNAUTHENTICATED, str(exc))
 

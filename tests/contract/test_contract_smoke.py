@@ -66,8 +66,10 @@ def test_minted_jwt_has_required_claims(server):
         assert REQUIRED_CLAIMS <= set(_claims(token)), role
 
 
-@pytest.mark.xfail(reason="server issues numeric auth_user ids as JWT sub / login user.id "
-                          "(standards: UUID public_id on the wire)")
+@pytest.mark.xfail(
+    reason="server issues numeric auth_user ids as JWT sub / login user.id "
+    "(standards: UUID public_id on the wire)"
+)
 def test_wire_ids_are_uuids(server, admin):
     """JWT sub must be a UUID, never a sequential integer."""
     sub = _claims(server["tokens"]["admin"])["sub"]
@@ -79,9 +81,11 @@ def test_wire_ids_current_shape_is_integer(server):
     assert re.fullmatch(r"\d+", _claims(server["tokens"]["admin"])["sub"])
 
 
-@pytest.mark.xfail(reason="CLI device-flow endpoint /api/v1/auth/device is not served "
-                          "(dead code in app/auth.py shadowed by app/auth/ package) and is "
-                          "not anonymous -> 401")
+@pytest.mark.xfail(
+    reason="CLI device-flow endpoint /api/v1/auth/device is not served "
+    "(dead code in app/auth.py shadowed by app/auth/ package) and is "
+    "not anonymous -> 401"
+)
 def test_device_flow_endpoint_reachable_anonymously(anon):
     """OIDC device authorization must be callable without a bearer token."""
     r = anon.request("POST", "/api/v1/auth/device", json={})

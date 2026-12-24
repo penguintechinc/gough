@@ -51,8 +51,8 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from datetime import datetime
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, Field, field_validator
@@ -82,9 +82,7 @@ JWT_LIFETIME_SECONDS: int = 300
 JWT_NBF_SKEW_SECONDS: int = 30
 
 #: Vault KV v2 path template for the per-cluster service-account bundle.
-VAULT_CREDENTIALS_PATH_TEMPLATE: str = (
-    "gough/{cluster_id}/integrations/waddleai/credentials"
-)
+VAULT_CREDENTIALS_PATH_TEMPLATE: str = "gough/{cluster_id}/integrations/waddleai/credentials"
 
 #: Allowed forecast horizons per spec (Capacity API surface).
 ALLOWED_HORIZON_DAYS: frozenset[int] = frozenset({1, 7, 30})
@@ -122,7 +120,7 @@ class WaddleAIDegradedResponse:
     structured error body is preserved verbatim so we can surface it to
     the operator unchanged.
 
-    Attributes
+    Attributes:
     ----------
     status_code:
         Always ``402`` for this type. Kept for symmetry with
@@ -144,7 +142,7 @@ class WaddleAIDegradedResponse:
 class WaddleAIUnavailableResponse:
     """WaddleAI is unreachable or returning 5xx after retry exhaustion.
 
-    Attributes
+    Attributes:
     ----------
     status_code:
         ``0`` for transport failures, otherwise the final upstream HTTP
@@ -212,9 +210,7 @@ class ForecastBundle(BaseModel):
     @classmethod
     def _horizon_allowed(cls, v: int) -> int:
         if v not in ALLOWED_HORIZON_DAYS:
-            raise ValueError(
-                f"horizon_days must be one of {sorted(ALLOWED_HORIZON_DAYS)}, got {v}"
-            )
+            raise ValueError(f"horizon_days must be one of {sorted(ALLOWED_HORIZON_DAYS)}, got {v}")
         return v
 
     @field_validator("confidence")
@@ -271,7 +267,7 @@ class _Credentials:
     issuer: str
 
     @classmethod
-    def from_vault_data(cls, data: dict[str, Any]) -> "_Credentials":
+    def from_vault_data(cls, data: dict[str, Any]) -> _Credentials:
         try:
             sub = str(data["sub"])
             audience = str(data["audience"])
@@ -279,20 +275,14 @@ class _Credentials:
             issuer = str(data.get("issuer", "gough.api-manager"))
             raw_scopes = data.get("scopes", [])
         except KeyError as exc:
-            raise WaddleAIConfigError(
-                f"WaddleAI credentials bundle missing key: {exc}"
-            ) from exc
+            raise WaddleAIConfigError(f"WaddleAI credentials bundle missing key: {exc}") from exc
 
         if not isinstance(raw_scopes, (list, tuple)):
-            raise WaddleAIConfigError(
-                "WaddleAI credentials bundle 'scopes' must be a list"
-            )
+            raise WaddleAIConfigError("WaddleAI credentials bundle 'scopes' must be a list")
         scopes = tuple(str(s) for s in raw_scopes)
 
         if not sub or not audience or not transit_key_name:
-            raise WaddleAIConfigError(
-                "WaddleAI credentials bundle has empty required field"
-            )
+            raise WaddleAIConfigError("WaddleAI credentials bundle has empty required field")
         return cls(
             sub=sub,
             audience=audience,
@@ -336,7 +326,7 @@ class WaddleAIClient:
         vault_client: VaultClient,
         cluster_id: str,
         *,
-        http_client: Optional[httpx.AsyncClient] = None,
+        http_client: httpx.AsyncClient | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         if not endpoint:
@@ -348,16 +338,16 @@ class WaddleAIClient:
         self._vault = vault_client
         self._cluster_id = cluster_id
         self._timeout = timeout
-        self._http: Optional[httpx.AsyncClient] = http_client
+        self._http: httpx.AsyncClient | None = http_client
         self._owns_http: bool = http_client is None
-        self._creds: Optional[_Credentials] = None
+        self._creds: _Credentials | None = None
 
     # ---- public API ------------------------------------------------------
 
     async def forecast(
         self,
         horizon_days: int = 7,
-        node_ids: Optional[list[int]] = None,
+        node_ids: list[int] | None = None,
     ) -> ForecastBundle | WaddleAIDegradedResponse | WaddleAIUnavailableResponse:
         """Pull capacity forecast for the given horizon.
 
@@ -371,8 +361,7 @@ class WaddleAIClient:
         """
         if horizon_days not in ALLOWED_HORIZON_DAYS:
             raise ValueError(
-                f"horizon_days must be one of {sorted(ALLOWED_HORIZON_DAYS)}, "
-                f"got {horizon_days}"
+                f"horizon_days must be one of {sorted(ALLOWED_HORIZON_DAYS)}, got {horizon_days}"
             )
 
         params: dict[str, Any] = {"horizon_days": horizon_days}
@@ -459,21 +448,15 @@ class WaddleAIClient:
         try:
             resp = self._vault.kv_read(path)
         except VaultPermissionDenied as exc:
-            raise WaddleAIConfigError(
-                f"Vault permission denied reading {path}"
-            ) from exc
+            raise WaddleAIConfigError(f"Vault permission denied reading {path}") from exc
         except VaultSealedError as exc:
             # Bubble as unavailable-style: this is not a programming bug.
-            raise WaddleAIConfigError(
-                f"Vault sealed/unreachable while reading {path}"
-            ) from exc
+            raise WaddleAIConfigError(f"Vault sealed/unreachable while reading {path}") from exc
         except VaultError as exc:
             raise WaddleAIConfigError(f"Vault error reading {path}: {exc}") from exc
 
         if not resp.data:
-            raise WaddleAIConfigError(
-                f"WaddleAI credentials bundle missing at Vault path {path}"
-            )
+            raise WaddleAIConfigError(f"WaddleAI credentials bundle missing at Vault path {path}")
         self._creds = _Credentials.from_vault_data(resp.data)
         return self._creds
 
@@ -531,8 +514,8 @@ class WaddleAIClient:
         method: str,
         path: str,
         *,
-        params: Optional[dict[str, Any]] = None,
-        json_body: Optional[dict[str, Any]] = None,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
     ) -> Any | WaddleAIDegradedResponse | WaddleAIUnavailableResponse:
         """Perform an authenticated request with retries.
 
@@ -579,9 +562,7 @@ class WaddleAIClient:
                     headers=headers,
                 )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_diagnostic = (
-                    f"transport:{exc.__class__.__name__}:{type(exc).__name__}"
-                )
+                last_diagnostic = f"transport:{exc.__class__.__name__}:{type(exc).__name__}"
                 last_status = 0
                 log.warning(
                     "WaddleAI %s %s transport error (attempt %d/%d): %s",

@@ -1,19 +1,20 @@
 """Pytest fixtures for E2E tests."""
 
 import os
-import json
 import subprocess
 import tempfile
 import time
+from collections.abc import Generator
+from datetime import datetime
 from pathlib import Path
-from typing import Generator, Dict, Any
+from typing import Any
+
 import pytest
 import requests
-from datetime import datetime, timedelta
 
 
 @pytest.fixture(scope="session")
-def primary_cluster() -> Generator[Dict[str, Any], None, None]:
+def primary_cluster() -> Generator[dict[str, Any], None, None]:
     """
     Bootstrap a primary Gough cluster (api-manager) for E2E tests.
 
@@ -30,29 +31,31 @@ def primary_cluster() -> Generator[Dict[str, Any], None, None]:
 
     # Prepare environment: map CI Postgres vars to api-manager config
     api_env = os.environ.copy()
-    api_env.update({
-        "DB_HOST": os.environ.get("POSTGRES_HOST", "localhost"),
-        "DB_PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        "DB_NAME": os.environ.get("POSTGRES_DB", "gough_test"),
-        "DB_USER": os.environ.get("POSTGRES_USER", "postgres"),
-        "DB_PASS": os.environ.get("POSTGRES_PASSWORD", "test"),
-        "REDIS_URL": f"redis://{os.environ.get('REDIS_HOST', 'localhost')}:{os.environ.get('REDIS_PORT', '6379')}/0",
-        # Config.DEBUG is read from QUART_DEBUG (not DEBUG) and Config.TESTING is
-        # hard-coded False, so set QUART_DEBUG=true to make validate_secrets() treat
-        # this as dev and permit dev-default secrets. Also pass real (non-default)
-        # secrets as belt-and-suspenders so startup succeeds even if config selection changes.
-        "QUART_DEBUG": "true",
-        "SECRET_KEY": "e2e-test-secret-key-not-for-production-0000000000",
-        "JWT_SECRET_KEY": "e2e-test-jwt-secret-not-for-production-0000000000",
-        "SECURITY_PASSWORD_SALT": "e2e-test-salt-not-for-production-0000000000",
-        # run.py reads QUART_HOST/QUART_PORT; bind where this fixture polls.
-        "QUART_HOST": "127.0.0.1",
-        "QUART_PORT": "8080",
-        "DB_TYPE": "postgres",
-    })
+    api_env.update(
+        {
+            "DB_HOST": os.environ.get("POSTGRES_HOST", "localhost"),
+            "DB_PORT": os.environ.get("POSTGRES_PORT", "5432"),
+            "DB_NAME": os.environ.get("POSTGRES_DB", "gough_test"),
+            "DB_USER": os.environ.get("POSTGRES_USER", "postgres"),
+            "DB_PASS": os.environ.get("POSTGRES_PASSWORD", "test"),
+            "REDIS_URL": f"redis://{os.environ.get('REDIS_HOST', 'localhost')}:{os.environ.get('REDIS_PORT', '6379')}/0",
+            # Config.DEBUG is read from QUART_DEBUG (not DEBUG) and Config.TESTING is
+            # hard-coded False, so set QUART_DEBUG=true to make validate_secrets() treat
+            # this as dev and permit dev-default secrets. Also pass real (non-default)
+            # secrets as belt-and-suspenders so startup succeeds even if config selection changes.
+            "QUART_DEBUG": "true",
+            "SECRET_KEY": "e2e-test-secret-key-not-for-production-0000000000",
+            "JWT_SECRET_KEY": "e2e-test-jwt-secret-not-for-production-0000000000",
+            "SECURITY_PASSWORD_SALT": "e2e-test-salt-not-for-production-0000000000",
+            # run.py reads QUART_HOST/QUART_PORT; bind where this fixture polls.
+            "QUART_HOST": "127.0.0.1",
+            "QUART_PORT": "8080",
+            "DB_TYPE": "postgres",
+        }
+    )
 
     print(f"[primary_cluster] Cluster ID: {cluster_id}")
-    print(f"[primary_cluster] Starting api-manager (hypercorn) from services/api-manager...")
+    print("[primary_cluster] Starting api-manager (hypercorn) from services/api-manager...")
 
     # Start api-manager as subprocess using hypercorn
     api_manager_dir = Path(__file__).resolve().parents[2] / "services" / "api-manager"
@@ -64,7 +67,7 @@ def primary_cluster() -> Generator[Dict[str, Any], None, None]:
         env=api_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
     )
 
     print(f"[primary_cluster] api-manager process PID: {proc.pid}")
@@ -75,7 +78,7 @@ def primary_cluster() -> Generator[Dict[str, Any], None, None]:
         "admin_token": "test-token-" + os.urandom(16).hex(),
         "cluster_config_dir": temp_dir,
         "vault_unseal_keys": [],
-        "primary_ip": "127.0.0.1"
+        "primary_ip": "127.0.0.1",
     }
 
     # Poll /health until ready, with process death detection
@@ -107,9 +110,7 @@ def primary_cluster() -> Generator[Dict[str, Any], None, None]:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
-            raise TimeoutError(
-                f"Primary cluster did not become healthy within {max_retries}s"
-            )
+            raise TimeoutError(f"Primary cluster did not become healthy within {max_retries}s")
 
         time.sleep(1)
 
@@ -126,6 +127,7 @@ def primary_cluster() -> Generator[Dict[str, Any], None, None]:
         proc.wait()
 
     import shutil
+
     shutil.rmtree(temp_dir, ignore_errors=True)
 
 
@@ -145,7 +147,7 @@ def sim_node_factory(primary_cluster) -> Generator:
 
     sim_nodes = []
 
-    def _launch_sim(**kwargs) -> Dict[str, Any]:
+    def _launch_sim(**kwargs) -> dict[str, Any]:
         """Launch a node-sim and return its metadata."""
         script_dir = Path(__file__).parent.parent.parent / "dev-tools" / "node-sim"
         launch_script = script_dir / "launch-sim.sh"
@@ -190,7 +192,7 @@ def sim_node_factory(primary_cluster) -> Generator:
             "ipv6_mode": kwargs.get("ipv6", "disabled"),
             "smart_pattern": kwargs.get("smart_pattern", "healthy"),
             "with_bmc": kwargs.get("with_bmc", False),
-            "startup_time": time.time()
+            "startup_time": time.time(),
         }
 
         sim_nodes.append(metadata)
@@ -220,23 +222,23 @@ def api_client(primary_cluster, gough_cli_token):
     """
     HTTP client pre-configured with auth headers for API calls.
     """
+
     class GoughAPIClient:
         def __init__(self, base_url: str, token: str):
             self.base_url = base_url.rstrip("/")
             self.token = token
             self.session = requests.Session()
-            self.session.headers.update({
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json"
-            })
+            self.session.headers.update(
+                {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            )
 
         def get(self, path: str, **kwargs) -> requests.Response:
             return self.session.get(f"{self.base_url}{path}", **kwargs)
 
-        def post(self, path: str, data: Dict = None, **kwargs) -> requests.Response:
+        def post(self, path: str, data: dict = None, **kwargs) -> requests.Response:
             return self.session.post(f"{self.base_url}{path}", json=data, **kwargs)
 
-        def put(self, path: str, data: Dict = None, **kwargs) -> requests.Response:
+        def put(self, path: str, data: dict = None, **kwargs) -> requests.Response:
             return self.session.put(f"{self.base_url}{path}", json=data, **kwargs)
 
         def delete(self, path: str, **kwargs) -> requests.Response:

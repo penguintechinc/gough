@@ -1,7 +1,8 @@
 """M1 E2E Test 01: Bootstrap fresh primary via gough init (Shamir tier)."""
 
-import pytest
 import time
+
+import pytest
 import requests
 
 
@@ -28,22 +29,19 @@ def test_m1_e2e_01_bootstrap_primary(primary_cluster, api_client):
                 status = resp.json()
 
                 # Validate cluster is healthy
-                assert status.get("cluster_state") == "healthy", \
+                assert status.get("cluster_state") == "healthy", (
                     f"Cluster state is {status.get('cluster_state')}, expected 'healthy'"
+                )
 
                 # Validate all required services are up
-                required_services = [
-                    "api-manager",
-                    "discovery-agent",
-                    "vault",
-                    "spire-server"
-                ]
+                required_services = ["api-manager", "discovery-agent", "vault", "spire-server"]
 
                 services_status = status.get("services", {})
                 for svc in required_services:
                     assert svc in services_status, f"Service {svc} not found in status"
-                    assert services_status[svc].get("healthy"), \
+                    assert services_status[svc].get("healthy"), (
                         f"Service {svc} is not healthy: {services_status[svc]}"
+                    )
 
                 # Validate Vault is unsealed
                 vault_status = services_status.get("vault", {})
@@ -51,8 +49,9 @@ def test_m1_e2e_01_bootstrap_primary(primary_cluster, api_client):
 
                 # Validate SPIRE is issuing SVIDs
                 spire_status = services_status.get("spire-server", {})
-                assert spire_status.get("svid_issued_count", 0) > 0, \
+                assert spire_status.get("svid_issued_count", 0) > 0, (
                     "SPIRE has not issued any SVIDs yet"
+                )
 
                 print(f"[m1-e2e-01] Cluster healthy after {time.time() - start_time:.1f}s")
                 print(f"[m1-e2e-01] Services status: {services_status}")
@@ -63,9 +62,7 @@ def test_m1_e2e_01_bootstrap_primary(primary_cluster, api_client):
             time.sleep(1)
             continue
 
-    raise TimeoutError(
-        f"Primary cluster did not reach healthy state within {timeout_s}s"
-    )
+    raise TimeoutError(f"Primary cluster did not reach healthy state within {timeout_s}s")
 
 
 if __name__ == "__main__":

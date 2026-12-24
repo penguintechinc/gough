@@ -13,12 +13,9 @@ Focus areas:
 
 from __future__ import annotations
 
-import json
-from datetime import datetime, timezone
-from typing import Any
-from unittest.mock import MagicMock, AsyncMock
-from types import SimpleNamespace
 import importlib
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -27,8 +24,10 @@ def _passthrough_decorator(*dargs, **dkwargs):
     """Support both styles: @auth_required and @require_scopes("...")."""
     if len(dargs) == 1 and callable(dargs[0]) and not dkwargs:
         return dargs[0]
+
     def _wrap(fn):
         return fn
+
     return _wrap
 
 
@@ -60,6 +59,7 @@ def ipxe_app(monkeypatch):
         setattr(mod, name, _passthrough_decorator)
 
     import app.api.ipxe as ipxe_mod
+
     ipxe_mod = importlib.reload(ipxe_mod)
 
     from quart import Quart, g
@@ -195,18 +195,20 @@ class TestDeployMachine:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_deploy_machine_missing_image_id(self, ipxe_client, ipxe_app, monkeypatch, mock_machine):
+    async def test_deploy_machine_missing_image_id(
+        self, ipxe_client, ipxe_app, monkeypatch, mock_machine
+    ):
         """Test deploy_machine without required image_id."""
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr(ipxe_mod, "_get_machine_by_id", lambda *a: mock_machine)
 
-        response = await ipxe_client.post(
-            "/api/v1/ipxe/machines/sys-123/deploy", json={}
-        )
+        response = await ipxe_client.post("/api/v1/ipxe/machines/sys-123/deploy", json={})
         assert response.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_deploy_machine_image_not_found(self, ipxe_client, ipxe_app, monkeypatch, mock_machine):
+    async def test_deploy_machine_image_not_found(
+        self, ipxe_client, ipxe_app, monkeypatch, mock_machine
+    ):
         """Test deploy_machine with non-existent image."""
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr(ipxe_mod, "_get_machine_by_id", lambda *a: mock_machine)
@@ -313,9 +315,7 @@ class TestUpdateMachineBiomes:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_update_biomes_success(
-        self, ipxe_client, ipxe_app, monkeypatch, mock_machine
-    ):
+    async def test_update_biomes_success(self, ipxe_client, ipxe_app, monkeypatch, mock_machine):
         """Test successful biomes update."""
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr(ipxe_mod, "_get_machine_by_id", lambda *a: mock_machine)
@@ -328,9 +328,7 @@ class TestUpdateMachineBiomes:
         assert response.status_code == 200
 
     @pytest.mark.asyncio
-    async def test_update_biomes_empty_list(
-        self, ipxe_client, ipxe_app, monkeypatch, mock_machine
-    ):
+    async def test_update_biomes_empty_list(self, ipxe_client, ipxe_app, monkeypatch, mock_machine):
         """Test update_machine_biomes with empty biomes list."""
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr(ipxe_mod, "_get_machine_by_id", lambda *a: mock_machine)
@@ -390,9 +388,7 @@ class TestDeleteMachine:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_delete_machine_success(
-        self, ipxe_client, ipxe_app, monkeypatch, mock_machine
-    ):
+    async def test_delete_machine_success(self, ipxe_client, ipxe_app, monkeypatch, mock_machine):
         """Test successful machine deletion."""
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr(ipxe_mod, "_get_machine_by_id", lambda *a: mock_machine)
@@ -428,7 +424,8 @@ class TestUpdateBootConfig:
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr(ipxe_mod, "_get_boot_config_by_id", lambda *a: None)
 
-        response = await ipxe_client.put("/api/v1/ipxe/boot-configs/999",
+        response = await ipxe_client.put(
+            "/api/v1/ipxe/boot-configs/999",
             json={"description": "Updated"},
         )
         assert response.status_code == 404
@@ -459,7 +456,8 @@ class TestUpdateBootConfig:
         db_mock.return_value.select.return_value.first.return_value = updated_config
         monkeypatch.setattr(ipxe_mod, "get_db", lambda: db_mock)
 
-        response = await ipxe_client.put("/api/v1/ipxe/boot-configs/1",
+        response = await ipxe_client.put(
+            "/api/v1/ipxe/boot-configs/1",
             json={"description": "New description"},
         )
         assert response.status_code == 200
@@ -475,15 +473,18 @@ class TestUpdateBootConfig:
 
         db_mock = MagicMock()
         updated_config = dict(mock_boot_config)
-        updated_config.update({
-            "description": "Updated",
-            "kernel_params": "console=ttyS0 quiet",
-            "timeout_seconds": 60,
-        })
+        updated_config.update(
+            {
+                "description": "Updated",
+                "kernel_params": "console=ttyS0 quiet",
+                "timeout_seconds": 60,
+            }
+        )
         db_mock.return_value.select.return_value.first.return_value = updated_config
         monkeypatch.setattr(ipxe_mod, "get_db", lambda: db_mock)
 
-        response = await ipxe_client.put("/api/v1/ipxe/boot-configs/1",
+        response = await ipxe_client.put(
+            "/api/v1/ipxe/boot-configs/1",
             json={
                 "description": "Updated",
                 "kernel_params": "console=ttyS0 quiet",
@@ -507,7 +508,8 @@ class TestUpdateBootConfig:
         db_mock.return_value.select.return_value.first.return_value = updated_config
         monkeypatch.setattr(ipxe_mod, "get_db", lambda: db_mock)
 
-        response = await ipxe_client.put("/api/v1/ipxe/boot-configs/1",
+        response = await ipxe_client.put(
+            "/api/v1/ipxe/boot-configs/1",
             json={"kernel_params": "console=ttyS1 debug"},
         )
         assert response.status_code == 200
@@ -603,9 +605,7 @@ class TestPreviewBootConfig:
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_preview_boot_config_custom_script(
-        self, ipxe_client, ipxe_app, monkeypatch
-    ):
+    async def test_preview_boot_config_custom_script(self, ipxe_client, ipxe_app, monkeypatch):
         """Test preview_boot_config with custom iPXE script."""
         app, ipxe_mod = ipxe_app
 
@@ -646,9 +646,7 @@ class TestPreviewBootConfig:
         assert "preview" in data
 
     @pytest.mark.asyncio
-    async def test_preview_boot_config_no_script_no_image(
-        self, ipxe_client, ipxe_app, monkeypatch
-    ):
+    async def test_preview_boot_config_no_script_no_image(self, ipxe_client, ipxe_app, monkeypatch):
         """Test preview_boot_config with neither custom script nor default image."""
         app, ipxe_mod = ipxe_app
 
@@ -743,9 +741,7 @@ class TestGetElderStatus:
 
     @pytest.mark.asyncio
     @pytest.mark.xfail(reason="Elder client import inside function, complex async mock")
-    async def test_get_elder_status_not_configured(
-        self, ipxe_client, ipxe_app, monkeypatch
-    ):
+    async def test_get_elder_status_not_configured(self, ipxe_client, ipxe_app, monkeypatch):
         """Test get_elder_status when Elder is not configured."""
         app, ipxe_mod = ipxe_app
         monkeypatch.setattr("app.integrations.get_elder_client", AsyncMock(return_value=None))
@@ -758,9 +754,7 @@ class TestGetElderStatus:
 
     @pytest.mark.asyncio
     @pytest.mark.xfail(reason="Elder client import inside function, complex async mock")
-    async def test_get_elder_status_healthy(
-        self, ipxe_client, ipxe_app, monkeypatch
-    ):
+    async def test_get_elder_status_healthy(self, ipxe_client, ipxe_app, monkeypatch):
         """Test get_elder_status when Elder is healthy."""
         app, ipxe_mod = ipxe_app
 
@@ -780,9 +774,7 @@ class TestGetElderStatus:
 
     @pytest.mark.asyncio
     @pytest.mark.xfail(reason="Elder client import inside function, complex async mock")
-    async def test_get_elder_status_unhealthy(
-        self, ipxe_client, ipxe_app, monkeypatch
-    ):
+    async def test_get_elder_status_unhealthy(self, ipxe_client, ipxe_app, monkeypatch):
         """Test get_elder_status when Elder is unhealthy."""
         app, ipxe_mod = ipxe_app
 
@@ -802,9 +794,7 @@ class TestGetElderStatus:
 
     @pytest.mark.asyncio
     @pytest.mark.xfail(reason="Elder client import inside function, complex async mock")
-    async def test_get_elder_status_connection_error(
-        self, ipxe_client, ipxe_app, monkeypatch
-    ):
+    async def test_get_elder_status_connection_error(self, ipxe_client, ipxe_app, monkeypatch):
         """Test get_elder_status with connection error."""
         app, ipxe_mod = ipxe_app
 

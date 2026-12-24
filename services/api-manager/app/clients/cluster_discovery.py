@@ -188,7 +188,8 @@ def _parse_k8s_nodes(payload: dict) -> list[DiscoveredMember]:
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """True iff ``ip`` is loopback, link-local, or a known cloud-metadata
     address -- the SSRF-relevant blocklist. Private ranges are NOT blocked
-    here; see module docstring."""
+    here; see module docstring.
+    """
     if str(ip) in _METADATA_EXACT_BLOCK:
         return True
     return bool(ip.is_loopback or ip.is_link_local)
