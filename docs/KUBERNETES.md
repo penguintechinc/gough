@@ -83,6 +83,28 @@ kubectl apply -k k8s/kustomize/overlays/prod/
 kubectl apply -k k8s/kustomize/overlays/prod/ --dry-run=client -o yaml
 ```
 
+### Option 4: Gough K8s Biomes (LXD Cluster Provisioning & GitOps)
+
+Gough provisions airgap-capable kubeadm clusters on LXD hypervisors using three biomes under `biomes/`:
+
+- `biomes/k8s-controller`: primary control plane + Cilium CNI, with opt-in flags for HA cert upload (`ha_control_plane=true`), Cilium L2 VIP (`cilium_l2_vip`) + Gateway API (`cilium_gateway_api=true`, `cilium_gateway_name`), Tetragon runtime enforcement (`tetragon_enabled=true`), ArgoCD (`argocd_enabled=true`), and Storage CSI (`storage_csi_enabled=true`). All manifests/charts are sha256-verified from operator mirrors.
+- `biomes/k8s-controller-join`: HA secondary control-plane join (`join_token` and `certificate_key` isolated in mode-0600 `secrets.env`, shredded on exit).
+- `biomes/k8s-worker`: worker node join (`join_token` isolated in mode-0600 `secrets.env`, shredded on exit).
+
+**Launch via `hypervisor-prep.sh`:**
+```bash
+# Primary control plane (renders biomes/k8s-controller, boots LXD container, pulls join report)
+scripts/lxd-k8s/hypervisor-prep.sh controller
+
+# Worker node (renders biomes/k8s-worker, pushes 0600 secrets.env, waits for completion)
+scripts/lxd-k8s/hypervisor-prep.sh worker
+```
+
+**Hub-driven orchestration (`api-manager`):**
+- `POST /api/v1/biomes/render` — renders any biome and returns non-secret summary metadata
+- `POST /api/v1/biomes/join-material` — receives controller `report_mode=hub` join material over HTTPS with a single-use bearer token
+- `POST /api/v1/biomes/deploy` — renders and dispatches a biome instance directly to LXD
+
 ## Quick Start Commands
 
 ### Using Helm (Fastest)

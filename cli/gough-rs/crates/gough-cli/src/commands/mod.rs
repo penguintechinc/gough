@@ -1,6 +1,9 @@
-//! Command handlers. Only `version`, `config` and `completion` are implemented; every other
-//! leaf returns [`CoreError::NotImplemented`] so it can never pretend to succeed.
+//! Command handlers. Leaves without a wired server contract return
+//! [`CoreError::NotImplemented`] so they can never pretend to succeed.
 
+pub(crate) mod biome;
+pub(crate) mod client;
+pub(crate) mod cluster;
 pub(crate) mod completion;
 pub(crate) mod config;
 pub(crate) mod version;
@@ -8,7 +11,7 @@ pub(crate) mod version;
 use clap::ArgMatches;
 use gough_core::{CoreError, Env, Writer};
 
-use crate::cli::{BiomeCmd, Cli, Commands};
+use crate::cli::{Cli, Commands};
 use crate::command_path;
 
 /// Routes a parsed invocation to its handler or fails loudly.
@@ -27,18 +30,10 @@ pub(crate) fn dispatch(
         Commands::Version => version::run(w),
         Commands::Config(cmd) => config::run(cmd, &cli.global, env, w),
         Commands::Completion(shell) => completion::run(shell, w),
-        other => {
-            if let Commands::Biome(BiomeCmd::Deploy {
-                frontend_mode,
-                frontend_endpoint,
-                ..
-            }) = other
-            {
-                frontend_mode.validate_endpoint(frontend_endpoint.as_deref())?;
-            }
-            Err(CoreError::NotImplemented {
-                command: command_path(matches),
-            })
-        }
+        Commands::Biome(cmd) => biome::run(cmd, matches, &cli.global, env, w),
+        Commands::Cluster(cmd) => cluster::run(cmd, matches, &cli.global, env, w),
+        _ => Err(CoreError::NotImplemented {
+            command: command_path(matches),
+        }),
     }
 }

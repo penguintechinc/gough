@@ -59,7 +59,7 @@ fn tree() -> (Vec<Vec<String>>, Vec<Vec<String>>) {
     (groups, leaves)
 }
 
-const IMPLEMENTED: [&str; 13] = [
+const IMPLEMENTED: [&str; 23] = [
     "version",
     "config get",
     "config set",
@@ -73,6 +73,16 @@ const IMPLEMENTED: [&str; 13] = [
     "completion zsh",
     "completion fish",
     "completion powershell",
+    "biome list",
+    "biome show",
+    "biome upgrade",
+    "biome deploy",
+    "cluster status",
+    "cluster adopt",
+    "cluster identity-plane status",
+    "cluster identity-plane configure",
+    "cluster network-baseline status",
+    "cluster network-baseline configure",
 ];
 
 #[test]
@@ -170,7 +180,7 @@ fn every_unimplemented_leaf_fails_loudly_with_exit_69() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 78, "78 fail-loud leaves + 13 implemented = 91");
+    assert_eq!(checked, 68, "68 fail-loud leaves + 23 implemented = 91");
     assert_eq!(IMPLEMENTED.len() + checked, 91);
     for imp in IMPLEMENTED {
         assert!(
@@ -194,8 +204,8 @@ fn biome_deploy_frontend_rules() {
         run_with(&["--frontend-mode", "none", "--frontend-endpoint", "x"]),
         64
     );
-    assert_eq!(run_with(&["--frontend-endpoint", "10.0.0.1"]), 69);
-    assert_eq!(run_with(&["--frontend-mode", "none"]), 69);
+    assert_eq!(run_with(&["--frontend-endpoint", "10.0.0.1"]), 78);
+    assert_eq!(run_with(&["--frontend-mode", "none"]), 78);
 }
 
 #[test]
@@ -477,4 +487,343 @@ fn error_color_follows_no_color_rules() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     assert_eq!(run(&argv, &env, &mut out, &mut err, true), 1);
     assert!(String::from_utf8(err).unwrap().starts_with("error:"));
+}
+
+fn mock_server() -> (tokio::runtime::Runtime, wiremock::MockServer) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let server = rt.block_on(wiremock::MockServer::start());
+    (rt, server)
+}
+
+fn env_with_server(dir: &Path, uri: &str) -> MapEnv {
+    MapEnv::new([
+        ("XDG_CONFIG_HOME", dir.display().to_string()),
+        ("GOUGH_CLUSTER_URL", uri.to_owned()),
+        ("GOUGH_TOKEN", "test-bearer-token-1234".to_owned()),
+    ])
+}
+
+#[test]
+fn biome_commands_end_to_end() {
+    use wiremock::matchers::{header, method, path, query_param};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let (rt, server) = mock_server();
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_with_server(dir.path(), &server.uri());
+
+    rt.block_on(async {
+        Mock::given(method("GET"))
+            .and(path("/api/v1/biomes/"))
+            .and(query_param("biome_kind", "k8s"))
+            .and(header("authorization", "Bearer test-bearer-token-1234"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "biomes": [{
+                        "id": 7,
+                        "name": "k8s-controller",
+                        "version": "1.2.0",
+                        "biome_kind": "k8s",
+                        "phase": "phase2_initial",
+                        "workload_type": "lxc"
+                    }],
+                    "total": 1
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/biomes/7"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "biome": {
+                        "id": 7,
+                        "name": "k8s-controller",
+                        "version": "1.2.0"
+                    }
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/biomes/"))
+            .and(query_param("name_contains", "k8s-controller"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "biomes": [{
+                        "id": 7,
+                        "name": "k8s-controller",
+                        "version": "1.2.0"
+                    }]
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/api/v1/biomes/deploy"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "instance_name": "ctrl-01",
+                    "biome": "k8s-controller",
+                    "started": true
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/api/v1/biomes/7/upgrade"))
+            .respond_with(ResponseTemplate::new(202).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "upgrade_run_id": "run-42",
+                    "status": "pending"
+                }
+            })))
+            .mount(&server)
+            .await;
+    });
+
+    let o = exec(&["biome", "list", "--kind", "k8s"], &env);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("k8s-controller"), "{}", o.out);
+
+    let o = exec(&["biome", "list", "--kind", "k8s", "-o", "json"], &env);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"k8s-controller\""), "{}", o.out);
+
+    let o = exec(&["biome", "show", "7", "-o", "json"], &env);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"id\": 7"), "{}", o.out);
+
+    let o = exec(
+        &[
+            "biome",
+            "show",
+            "k8s-controller",
+            "--version",
+            "1.2.0",
+            "-o",
+            "json",
+        ],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"name\": \"k8s-controller\""), "{}", o.out);
+
+    let o = exec(
+        &[
+            "biome",
+            "deploy",
+            "k8s-controller",
+            "--node",
+            "ctrl-01",
+            "--frontend-mode",
+            "kube-vip",
+            "--frontend-endpoint",
+            "192.168.7.129",
+            "--frontend-interface",
+            "eth0",
+            "--frontend-baseline",
+            "external",
+            "-o",
+            "json",
+        ],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"started\": true"), "{}", o.out);
+
+    let o = exec(
+        &[
+            "biome",
+            "upgrade",
+            "k8s-controller",
+            "--to",
+            "1.3.0",
+            "-o",
+            "json",
+        ],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(
+        o.out.contains("\"upgrade_run_id\": \"run-42\""),
+        "{}",
+        o.out
+    );
+}
+
+#[test]
+fn cluster_commands_and_error_codes_end_to_end() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let (rt, server) = mock_server();
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_with_server(dir.path(), &server.uri());
+
+    rt.block_on(async {
+        Mock::given(method("GET"))
+            .and(path("/api/v1/clusters/default/lxd/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "cluster_id": "default",
+                    "healthy": true,
+                    "quorum_status": "quorate",
+                    "member_count": 3
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/api/v1/clusters/default/adopt"))
+            .respond_with(ResponseTemplate::new(202).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "cluster_id": "default",
+                    "kind": "k8s",
+                    "status": "adopting"
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/clusters/default/identity-plane"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "cluster_id": "default",
+                    "provider": "builtin"
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("PATCH"))
+            .and(path("/api/v1/clusters/default/identity-plane"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "cluster_id": "default",
+                    "provider": "skauswatch"
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/clusters/default/network-baseline-topology"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "cluster_id": "default",
+                    "networks": {}
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("PATCH"))
+            .and(path("/api/v1/clusters/default/network-baseline-topology"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "status": "success",
+                "data": {
+                    "cluster_id": "default",
+                    "topology": { "baseline": "external" }
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/biomes/999"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "error": "forbidden"
+            })))
+            .mount(&server)
+            .await;
+    });
+
+    let o = exec(&["cluster", "status", "-o", "json"], &env);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"healthy\": true"), "{}", o.out);
+
+    let o = exec(
+        &[
+            "cluster",
+            "adopt",
+            "k8s",
+            "--opt",
+            "endpoint=https://192.168.7.129:6443",
+            "-o",
+            "json",
+        ],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"kind\": \"k8s\""), "{}", o.out);
+
+    let bad_opt = exec(
+        &["cluster", "adopt", "k8s", "--opt", "missing_equals"],
+        &env,
+    );
+    assert_eq!(bad_opt.code, 64, "{}", bad_opt.err);
+
+    let o = exec(&["cluster", "identity-plane", "status", "-o", "json"], &env);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"provider\": \"builtin\""), "{}", o.out);
+
+    let o = exec(
+        &[
+            "cluster",
+            "identity-plane",
+            "configure",
+            "--provider",
+            "skauswatch",
+            "-o",
+            "json",
+        ],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"provider\": \"skauswatch\""), "{}", o.out);
+
+    let o = exec(
+        &["cluster", "network-baseline", "status", "-o", "json"],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+
+    let o = exec(
+        &[
+            "cluster",
+            "network-baseline",
+            "configure",
+            "external",
+            "--opt",
+            "cidr=192.168.7.0/24",
+            "-o",
+            "json",
+        ],
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("\"baseline\": \"external\""), "{}", o.out);
+
+    let denied = exec(&["biome", "show", "999"], &env);
+    assert_eq!(denied.code, 3, "{}", denied.err);
 }

@@ -339,7 +339,25 @@ def report_checks(resolved):
     resolved["report_mode"] = mode
 
 
-CROSS_CHECKS = (report_checks,)
+def addon_checks(resolved):
+    """Enforce cross-parameter requirements for optional k8s-controller add-ons (fail-loud at render time)."""
+    if resolved.get("cilium_l2_vip") and resolved.get("kube_proxy_replacement") is not True:
+        raise RenderError("cilium_l2_vip requires kube_proxy_replacement=true")
+    if resolved.get("cilium_gateway_name") and resolved.get("cilium_gateway_api") is not True:
+        raise RenderError("cilium_gateway_name requires cilium_gateway_api=true")
+    for flag, url_key, sha_key in (
+        ("tetragon_enabled", "tetragon_manifest_url", "tetragon_manifest_sha256"),
+        ("argocd_enabled", "argocd_manifest_url", "argocd_manifest_sha256"),
+        ("storage_csi_enabled", "storage_csi_manifest_url", "storage_csi_manifest_sha256"),
+    ):
+        if resolved.get(flag) is True:
+            if not resolved.get(url_key) or not resolved.get(sha_key):
+                raise RenderError(f"{flag}=true requires {url_key} and {sha_key}")
+    if resolved.get("tetragon_baseline_policy_url") and not resolved.get("tetragon_baseline_policy_sha256"):
+        raise RenderError("tetragon_baseline_policy_url requires tetragon_baseline_policy_sha256")
+
+
+CROSS_CHECKS = (report_checks, addon_checks)
 
 
 def render_biome(biome_dir, supplied, allowed_pools=None):

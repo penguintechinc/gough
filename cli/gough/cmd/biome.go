@@ -220,12 +220,73 @@ func biomeYAMLTemplate(name string) string {
 version: 0.1.0
 biome_kind: application     # infrastructure | application | system | utility
 phase: post_deploy          # pre_deploy | post_deploy
-workload_type: lxc          # lxc | vm | k8s-helm | k8s-manifest
+workload_type: lxc          # lxc (Linux container) | vm (QEMU KVM virtual machine)
 lock_to_host: false
-upgrade_strategy: rolling   # rolling | recreate | blue_green
+upgrade_strategy: rolling   # rolling | recreate | canary | blue_green
 
 description: |
-  ` + name + ` biome — TODO: add description.
+  ` + name + ` biome — declarative workload spec for LXD containers and KVM VMs.
+
+# Operating system definition
+os:
+  distro: ubuntu            # ubuntu | debian | rocky | alpine
+  release: "24.04"
+  architecture: amd64       # amd64 | arm64
+  boot_mode: container      # container | uefi | uefi_secureboot | direct_kernel
+
+# Near-hardware hypervisor declarations
+hypervisor:
+  cpu:
+    cores: 2
+    sockets: 1
+    threads_per_core: 1
+    cpuset: "0-1"           # CPU pinning
+    numa_nodes: [0]         # NUMA affinity
+  memory:
+    limit: "2GB"
+    hugepages: "2MB"        # 2MB | 1GB
+    swap: "0B"              # Disabled for latency-critical nodes
+    ballooning: false
+  storage:
+    rootfs_pool: default
+    rootfs_size: "10GB"
+    volumes: []
+    raw_disks: []           # NVMe / direct block device passthrough
+  devices:
+    nested_virtualization: false
+    gpu_passthrough: null   # e.g. "0000:41:00.0"
+    pcie_passthrough: []
+
+# Auto-baked Identity & Access (specifically for Linux containers)
+identity:
+  auto_inject:
+    sssd: true              # Auto-configure SSSD NSS/PAM
+    ssh_ca: true            # Auto-inject Gough SSH-CA public key + sshd dropin
+  ssh_ca:
+    trusted_principals:
+      root: ["gough-admin", "gough-operator"]
+      ubuntu: ["gough-admin", "gough-operator", "gough-maintainer"]
+  sssd:
+    mode: host_socket_proxy # host_socket_proxy | container_daemon
+
+# ArgoCD-inspired lifecycle hooks pulling from Gough-hosted scripts library
+lifecycle:
+  pre_deploy: []
+  post_deploy:
+    - name: post-deploy-setup
+      source: "gough://scripts/common/post-bootstrap.sh"
+      executor: guest       # guest | host_lxd
+      run_as: root
+      timeout_seconds: 300
+      on_failure: halt      # halt | retry | ignore
+  on_failure: []
+
+# Declarative reconciliation policy (ArgoCD model for bare-metal hypervisors)
+sync_policy:
+  automated:
+    self_heal: true         # Revert out-of-band LXD config drift
+    prune: false
+  reconciliation_interval_seconds: 60
 
 requires_hardware_tags: []
 #  - "tpm:2.0"

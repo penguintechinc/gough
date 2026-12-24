@@ -571,14 +571,18 @@ dependencies = [
  "assert_cmd",
  "clap",
  "clap_complete",
+ "gough-api",
  "gough-core",
  "insta",
  "predicates",
+ "secrecy",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]

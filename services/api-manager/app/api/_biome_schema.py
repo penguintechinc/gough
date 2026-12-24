@@ -32,6 +32,158 @@ WorkloadType = Literal["lxc", "vm"]
 UpgradeStrategy = Literal["rolling", "one-at-a-time", "canary", "blue-green"]
 
 
+class OsSpec(BaseModel):
+    """Operating system and kernel boot specifications."""
+
+    model_config = ConfigDict(extra="allow")
+    distro: str = "ubuntu"
+    release: str = "24.04"
+    architecture: Literal["amd64", "arm64", "any"] = "amd64"
+    kernel: Optional[str] = None
+    boot_mode: Literal["uefi", "uefi_secureboot", "direct_kernel", "container"] = "container"
+
+
+class CpuHypervisorSpec(BaseModel):
+    """Near-hardware CPU topology, pinning, and NUMA affinity."""
+
+    model_config = ConfigDict(extra="allow")
+    cores: Annotated[int, Field(ge=1)] = 2
+    sockets: Optional[int] = None
+    threads_per_core: Optional[int] = None
+    cpuset: Optional[str] = None
+    numa_nodes: Optional[list[int]] = None
+    priority: Optional[int] = None
+
+
+class MemoryHypervisorSpec(BaseModel):
+    """Memory limits, hugepages, and swap constraints."""
+
+    model_config = ConfigDict(extra="allow")
+    limit: str = "4GiB"
+    hugepages: Optional[Literal["2MB", "1GB"]] = None
+    ballooning: bool = False
+    swap: Optional[str] = "0B"
+
+
+class RawDiskDevice(BaseModel):
+    """Raw block device or NVMe passthrough."""
+
+    model_config = ConfigDict(extra="allow")
+    source: str
+    path: Optional[str] = None
+    io_bus: Literal["virtio-scsi", "virtio-blk", "nvme"] = "virtio-scsi"
+    cache: Literal["none", "directsync", "writethrough"] = "none"
+
+
+class VolumeMount(BaseModel):
+    """ZFS or storage pool volume mount."""
+
+    model_config = ConfigDict(extra="allow")
+    pool: str = "default"
+    path: str
+    size: Optional[str] = None
+
+
+class StorageHypervisorSpec(BaseModel):
+    """Rootfs pool, persistent volume mounts, and raw disk passthrough."""
+
+    model_config = ConfigDict(extra="allow")
+    rootfs_pool: str = "default"
+    rootfs_size: Optional[str] = None
+    volumes: list[VolumeMount] = Field(default_factory=list)
+    raw_disks: list[RawDiskDevice] = Field(default_factory=list)
+
+
+class DevicesHypervisorSpec(BaseModel):
+    """PCIe, GPU, SR-IOV, and nested virtualization acceleration."""
+
+    model_config = ConfigDict(extra="allow")
+    gpu_passthrough: Optional[str] = None
+    pcie_passthrough: list[str] = Field(default_factory=list)
+    sr_iov_nics: list[str] = Field(default_factory=list)
+    nested_virtualization: bool = False
+
+
+class HypervisorSpec(BaseModel):
+    """Low-level near-hardware hypervisor declarations for LXD containers and KVM VMs."""
+
+    model_config = ConfigDict(extra="allow")
+    cpu: Optional[CpuHypervisorSpec] = None
+    memory: Optional[MemoryHypervisorSpec] = None
+    storage: Optional[StorageHypervisorSpec] = None
+    devices: Optional[DevicesHypervisorSpec] = None
+
+
+class SssdConfig(BaseModel):
+    """SSSD enterprise identity configuration (NSS, PAM)."""
+
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = True
+    mode: Literal["host_socket_proxy", "container_daemon"] = "host_socket_proxy"
+    domain: Optional[str] = None
+    ldap_uri: Optional[str] = None
+
+
+class SshCaConfig(BaseModel):
+    """SSH Certificate Authority trust and principal configuration."""
+
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = True
+    trusted_ca_keys_path: str = "/etc/ssh/trusted-user-ca-keys.pem"
+    auto_fetch_hub_ca: bool = True
+    authorized_principals_file: str = "/etc/ssh/auth_principals/%u"
+    default_principals: dict[str, list[str]] = Field(
+        default_factory=lambda: {
+            "root": ["gough-admin", "gough-operator"],
+            "ubuntu": ["gough-admin", "gough-operator", "gough-maintainer"],
+        }
+    )
+
+
+class ContainerIdentitySpec(BaseModel):
+    """Auto-baked identity controls for Linux containers (SSSD + SSH-CA)."""
+
+    model_config = ConfigDict(extra="allow")
+    sssd: SssdConfig = Field(default_factory=SssdConfig)
+    ssh_ca: SshCaConfig = Field(default_factory=SshCaConfig)
+
+
+class ScriptHookSpec(BaseModel):
+    """External script hook pulled from Gough-hosted scripts library or URL."""
+
+    model_config = ConfigDict(extra="allow")
+    name: str
+    source: str
+    checksum: Optional[str] = None
+    cosign_signature: Optional[str] = None
+    executor: Literal["guest", "host_lxd"] = "guest"
+    run_as: str = "root"
+    timeout_seconds: Annotated[int, Field(ge=1, le=3600)] = 300
+    on_failure: Literal["halt", "retry", "ignore"] = "halt"
+    max_retries: Annotated[int, Field(ge=0, le=10)] = 0
+    env: Optional[dict[str, str]] = None
+    secret_env: Optional[dict[str, str]] = None
+
+
+class LifecycleSpec(BaseModel):
+    """ArgoCD-inspired lifecycle hooks for external script execution."""
+
+    model_config = ConfigDict(extra="allow")
+    pre_deploy: list[ScriptHookSpec] = Field(default_factory=list)
+    post_deploy: list[ScriptHookSpec] = Field(default_factory=list)
+    on_failure: list[ScriptHookSpec] = Field(default_factory=list)
+
+
+class SyncPolicySpec(BaseModel):
+    """ArgoCD-inspired reconciliation, drift detection, and self-heal policy."""
+
+    model_config = ConfigDict(extra="allow")
+    automated: bool = True
+    self_heal: bool = True
+    prune: bool = False
+    reconciliation_interval_seconds: Annotated[int, Field(ge=5, le=3600)] = 60
+
+
 class StorageRequirements(BaseModel):
     model_config = ConfigDict(extra="allow")
     min_ram_mb: Annotated[int, Field(ge=0)] = 0
@@ -126,6 +278,19 @@ class BiomeCreate(BaseModel):
     requires_hardware_tags: list[str] = Field(default_factory=list)
     prefers_hardware_tags: list[str] = Field(default_factory=list)
     forbids_hardware_tags: list[str] = Field(default_factory=list)
+
+    # Target OS & Near-Hardware Hypervisor Spec (LXD Containers & KVM VMs)
+    os: Optional[OsSpec] = None
+    hypervisor: Optional[HypervisorSpec] = None
+
+    # Linux Container Identity (SSSD + SSH-CA auto-baking)
+    identity: Optional[ContainerIdentitySpec] = None
+
+    # Lifecycle Hooks & Gough-Hosted Post-Deploy Scripts
+    lifecycle: Optional[LifecycleSpec] = None
+
+    # ArgoCD-style Sync & Reconciliation Policy
+    sync_policy: Optional[SyncPolicySpec] = None
 
     # Resource and joiner declarations
     storage_requirements: Optional[StorageRequirements] = None
